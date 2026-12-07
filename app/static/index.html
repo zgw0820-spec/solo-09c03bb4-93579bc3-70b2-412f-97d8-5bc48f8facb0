@@ -190,6 +190,26 @@
   .stat.ok .s-value { color: var(--ok); }
   .stat.bad .s-value { color: var(--bad); }
 
+  /* 转发器回程状态（固定开销核对） */
+  .fwd-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 720px) { .fwd-grid { grid-template-columns: 1fr; } }
+  .fwd-box { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: #fcfdff; }
+  .fwd-box.old { border-left: 4px solid var(--old); }
+  .fwd-box.new { border-left: 4px solid var(--new); }
+  .fwd-title { font-weight: 700; font-size: 13.5px; margin-bottom: 10px; }
+  .fwd-box.old .fwd-title { color: var(--old); }
+  .fwd-box.new .fwd-title { color: var(--new); }
+  .fwd-metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+  .fwd-metrics > div { display: flex; flex-direction: column; }
+  .fm-label { font-size: 11.5px; color: var(--muted); }
+  .fm-value { font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .fwd-box.old .fm-value { color: var(--old); }
+  .fwd-box.new .fm-value { color: var(--new); }
+  .fwd-detail { margin-top: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11.5px; color: #475569; background: #f3f6fb; border-radius: 8px; padding: 8px 10px;
+    max-height: 96px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
+  .fwd-note { margin-top: 10px; font-size: 12px; color: var(--muted); line-height: 1.6; }
+
   /* 表格 */
   .table-wrap { max-height: 380px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
   table.probes { width: 100%; border-collapse: collapse; font-size: 12.8px; font-variant-numeric: tabular-nums; }
@@ -413,6 +433,36 @@
           <div class="stat old"><div class="s-label">旧路 发送/成功/失败</div><div class="s-value" id="stOld" style="font-size:16px">0 / 0 / 0</div><div class="s-sub" id="stOldRtt">RTT —</div></div>
           <div class="stat new"><div class="s-label">新路 发送/成功/失败</div><div class="s-value" id="stNew" style="font-size:16px">0 / 0 / 0</div><div class="s-sub" id="stNewRtt">RTT —</div></div>
         </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">🧷 两路转发器回程状态 <span class="tag">固定开销核对：回程路由数与清理定时器数不随未回探测数增长</span></div>
+      <div class="card-b">
+        <div class="fwd-grid" id="fwdGrid">
+          <div class="fwd-box old" id="fwdBoxOld">
+            <div class="fwd-title">旧路转发器 fwd-old</div>
+            <div class="fwd-metrics">
+              <div><span class="fm-label">回程路由</span><span class="fm-value" id="fwdOldRoutes">—</span></div>
+              <div><span class="fm-label">清理定时器</span><span class="fm-value" id="fwdOldTimers">—</span></div>
+              <div><span class="fm-label">跨轮旧包丢弃</span><span class="fm-value" id="fwdOldStale">—</span></div>
+              <div><span class="fm-label">慢回延迟任务</span><span class="fm-value" id="fwdOldDelayed">—</span></div>
+            </div>
+            <div class="fwd-detail" id="fwdOldDetail">等待数据…</div>
+          </div>
+          <div class="fwd-box new" id="fwdBoxNew">
+            <div class="fwd-title">新路转发器 fwd-new</div>
+            <div class="fwd-metrics">
+              <div><span class="fm-label">回程路由</span><span class="fm-value" id="fwdNewRoutes">—</span></div>
+              <div><span class="fm-label">清理定时器</span><span class="fm-value" id="fwdNewTimers">—</span></div>
+              <div><span class="fm-label">跨轮旧包丢弃</span><span class="fm-value" id="fwdNewStale">—</span></div>
+              <div><span class="fm-label">慢回延迟任务</span><span class="fm-value" id="fwdNewDelayed">—</span></div>
+            </div>
+            <div class="fwd-detail" id="fwdNewDetail">等待数据…</div>
+          </div>
+        </div>
+        <div class="fwd-note">回程定位按轮次号（探测包 run 字段）：每轮每条路径仅 1 条回程路由，全进程仅 1 个周期清扫定时器；
+          轮次结束即关闭路由，旧轮回包（即使编号与新一轮相同）记为「跨轮旧包」丢弃，不记入新一轮。</div>
       </div>
     </div>
 
@@ -877,6 +927,43 @@ function renderEvents(run) {
   if (atBottom) ul.scrollTop = ul.scrollHeight;
 }
 
+/* ============================== 转发器回程状态轮询 ============================== */
+async function refreshForwarders() {
+  let data;
+  try {
+    const r = await fetch("/api/forwarders", { cache: "no-store" });
+    if (!r.ok) return;
+    data = await r.json();
+  } catch (e) { return; }
+  const byName = {};
+  (data.forwarders || []).forEach(f => { byName[f.name] = f; });
+  renderFwd("old", "fwdOld", byName.old);
+  renderFwd("new", "fwdNew", byName.new);
+}
+
+function renderFwd(path, idPrefix, f) {
+  const box = $(idPrefix + "Routes");
+  if (!f || !f.ok) {
+    [idPrefix + "Routes", idPrefix + "Timers", idPrefix + "Stale", idPrefix + "Delayed"]
+      .forEach(id => { $(id).textContent = "—"; });
+    $(idPrefix + "Detail").textContent = f && f.error ? "控制面不可达：" + f.error : "等待数据…";
+    return;
+  }
+  const router = f.router || {};
+  const stats = f.stats || {};
+  $(idPrefix + "Routes").textContent = router.route_count ?? "—";
+  $(idPrefix + "Timers").textContent = router.cleanup_timer_count ?? "—";
+  $(idPrefix + "Stale").textContent = stats.stale_generation_replies ?? 0;
+  $(idPrefix + "Delayed").textContent = f.delayed_tasks ?? 0;
+  const routes = (router.routes || []).map(rt =>
+    `run=${rt.run} client=${rt.client} probes=${rt.probes_seen} idle=${rt.idle_ms}ms` +
+    (rt.closed ? " [closed]" : "") + ` ttl=${rt.ttl_remaining_s}s`);
+  const head = `清扫间隔 ${router.sweep_interval_s}s / 路由TTL ${router.route_ttl_s}s / ` +
+    `已关闭轮次 ${router.closed_generation_count} / 孤儿包 ${stats.orphan_replies ?? 0}`;
+  $(idPrefix + "Detail").textContent = head + (routes.length ? "\n" + routes.join("\n") : "\n（无在保回程路由）");
+}
+setInterval(refreshForwarders, 1000);
+
 /* ============================== 启动恢复 ============================== */
 $("logToggle").addEventListener("click", () => {
   const card = document.querySelector(".details.log-card");
@@ -887,6 +974,7 @@ $("logToggle").addEventListener("click", () => {
 
 (async function init() {
   await checkHealth();
+  refreshForwarders();
   try {
     DEFAULTS = await (await fetch("/api/defaults")).json();
   } catch (e) { /* 场景按钮稍后再试 */ }

@@ -1,0 +1,56 @@
+############ 3) 固定开销回程 + 跨轮次旧包隔离 本地样例（42 项） ############
+== 固定开销回程 + 跨轮次旧包隔离样例: web=http://127.0.0.1:8000 ==
+
+[0] 服务可达性
+  [PASS] web 健康
+  [PASS] echo 控制面可达
+  [PASS] fwd-old 可达
+  [PASS] fwd-new 可达
+
+[1] 回声端停答压力：一轮 32 笔探测全部被扣（hold_all）
+  [PASS] 回声端进入 hold_all
+  [PASS] 压力轮进行中已发出 ≥16 笔 — records=16
+  [PASS] [压力轮进行中] fwd-old 清理定时器恒为 1（实际 1） — {'route_count': 5, 'cleanup_timer_count': 1, 'sweep_interval_s': 5.0, 'route_ttl_s': 30.0, 'closed_generation_count': 4, 'routes': [{'run': 'run-1207-230030-bc2ced', 'client': '127.0.0.1:52895', 'probes_seen': 8, 'age_ms': 36380, 'idle_ms': 32877, 'closed': True, 'ttl_remaining_s': 0.0}, {'run': 'run-1207-230040-07c7ef', 'client': '127.0.0.1:51144', 'probes_seen': 8, 'age_ms': 26811, 'idle_ms': 23309, 'closed': True, 'ttl_remaining_s': 6.69}, {'run': 'run-1207-230050-2e647a', 'client': '127.0.0.1:57380', 'probes_seen': 8, 'age_ms': 17241, 'idle_ms': 13738, 'closed': True, 'ttl_remaining_s': 16.26}, {'run': 'run-1207-230059-baea5e', 'client': '127.0.0.1:38473', 'probes_seen': 1, 'age_ms': 7645, 'idle_ms': 7643, 'closed': True, 'ttl_remaining_s': 22.36}, {'run': 'run-1207-230059-422e56', 'client': '127.0.0.1:55505', 'probes_seen': 12, 'age_ms': 7542, 'idle_ms': 2040, 'closed': False, 'ttl_remaining_s': 27.96}]}
+  [PASS] [压力轮进行中] fwd-old 回程路由数只按轮次有界 ≤12（实际 5，与未回探测数无关） — ['run-1207-230030-bc2ced', 'run-1207-230040-07c7ef', 'run-1207-230050-2e647a', 'run-1207-230059-baea5e', 'run-1207-230059-422e56']
+  [PASS] [压力轮进行中] fwd-new 清理定时器恒为 1（实际 1） — {'route_count': 5, 'cleanup_timer_count': 1, 'sweep_interval_s': 5.0, 'route_ttl_s': 30.0, 'closed_generation_count': 4, 'routes': [{'run': 'run-1207-230030-bc2ced', 'client': '127.0.0.1:52895', 'probes_seen': 12, 'age_ms': 36379, 'idle_ms': 26878, 'closed': True, 'ttl_remaining_s': 3.12}, {'run': 'run-1207-230040-07c7ef', 'client': '127.0.0.1:51144', 'probes_seen': 12, 'age_ms': 26811, 'idle_ms': 17310, 'closed': True, 'ttl_remaining_s': 12.69}, {'run': 'run-1207-230050-2e647a', 'client': '127.0.0.1:57380', 'probes_seen': 12, 'age_ms': 17241, 'idle_ms': 7740, 'closed': True, 'ttl_remaining_s': 22.26}, {'run': 'run-1207-230059-baea5e', 'client': '0.0.0.0:0', 'probes_seen': 0, 'age_ms': 7645, 'idle_ms': 7645, 'closed': True, 'ttl_remaining_s': 22.35}, {'run': 'run-1207-230059-422e56', 'client': '127.0.0.1:55505', 'probes_seen': 4, 'age_ms': 7542, 'idle_ms': 41, 'closed': False, 'ttl_remaining_s': 29.96}]}
+  [PASS] [压力轮进行中] fwd-new 回程路由数只按轮次有界 ≤12（实际 5，与未回探测数无关） — ['run-1207-230030-bc2ced', 'run-1207-230040-07c7ef', 'run-1207-230050-2e647a', 'run-1207-230059-baea5e', 'run-1207-230059-422e56']
+  [PASS] 压力轮发送 32 笔 — actual=32
+  [PASS] 压力轮全部未成功（回声端停答） — ok=0
+  [PASS] [压力轮结束] fwd-old 清理定时器恒为 1（实际 1） — {'route_count': 4, 'cleanup_timer_count': 1, 'sweep_interval_s': 5.0, 'route_ttl_s': 30.0, 'closed_generation_count': 4, 'routes': [{'run': 'run-1207-230040-07c7ef', 'client': '127.0.0.1:51144', 'probes_seen': 8, 'age_ms': 35395, 'idle_ms': 31893, 'closed': True, 'ttl_remaining_s': 0.0}, {'run': 'run-1207-230050-2e647a', 'client': '127.0.0.1:57380', 'probes_seen': 8, 'age_ms': 25825, 'idle_ms': 22322, 'closed': True, 'ttl_remaining_s': 7.68}, {'run': 'run-1207-230059-baea5e', 'client': '127.0.0.1:38473', 'probes_seen': 1, 'age_ms': 16229, 'idle_ms': 16227, 'closed': True, 'ttl_remaining_s': 13.77}, {'run': 'run-1207-230059-422e56', 'client': '127.0.0.1:55505', 'probes_seen': 12, 'age_ms': 16126, 'idle_ms': 10624, 'closed': True, 'ttl_remaining_s': 19.38}]}
+  [PASS] [压力轮结束] fwd-old 回程路由数只按轮次有界 ≤12（实际 4，与未回探测数无关） — ['run-1207-230040-07c7ef', 'run-1207-230050-2e647a', 'run-1207-230059-baea5e', 'run-1207-230059-422e56']
+  [PASS] [压力轮结束] fwd-new 清理定时器恒为 1（实际 1） — {'route_count': 4, 'cleanup_timer_count': 1, 'sweep_interval_s': 5.0, 'route_ttl_s': 30.0, 'closed_generation_count': 4, 'routes': [{'run': 'run-1207-230040-07c7ef', 'client': '127.0.0.1:51144', 'probes_seen': 12, 'age_ms': 35395, 'idle_ms': 25894, 'closed': True, 'ttl_remaining_s': 4.11}, {'run': 'run-1207-230050-2e647a', 'client': '127.0.0.1:57380', 'probes_seen': 12, 'age_ms': 25825, 'idle_ms': 16324, 'closed': True, 'ttl_remaining_s': 13.68}, {'run': 'run-1207-230059-baea5e', 'client': '0.0.0.0:0', 'probes_seen': 0, 'age_ms': 16229, 'idle_ms': 16229, 'closed': True, 'ttl_remaining_s': 13.77}, {'run': 'run-1207-230059-422e56', 'client': '127.0.0.1:55505', 'probes_seen': 20, 'age_ms': 16126, 'idle_ms': 624, 'closed': True, 'ttl_remaining_s': 29.38}]}
+  [PASS] [压力轮结束] fwd-new 回程路由数只按轮次有界 ≤12（实际 4，与未回探测数无关） — ['run-1207-230040-07c7ef', 'run-1207-230050-2e647a', 'run-1207-230059-baea5e', 'run-1207-230059-422e56']
+  [PASS] [压力轮结束] fwd-old 本轮仅 1 条路由承载全部该路探测 — routes=[{"run": "run-1207-230059-422e56", "client": "127.0.0.1:55505", "probes_seen": 12, "age_ms": 16126, "idle_ms": 10624, "closed": true, "ttl_remaining_s": 19.38}]
+  [PASS] [压力轮结束] fwd-new 本轮仅 1 条路由承载全部该路探测 — routes=[{"run": "run-1207-230059-422e56", "client": "127.0.0.1:55505", "probes_seen": 20, "age_ms": 16126, "idle_ms": 624, "closed": true, "ttl_remaining_s": 29.38}]
+  [PASS] 回声端扣留包数量可观（held_total=32，≥30） — {'hold_all': True, 'seqs': [], 'held_total': 32}
+
+[2] 第一轮仅扣 #1，第二轮同号 #1 发出后回声端补发旧包
+  [PASS] 回声端切换为仅扣 seq=1
+  [PASS] 第二轮正常结束 state=done — done
+  [PASS] 第二轮结论 confirmed（新探测按原时限结算，未受旧包影响） — []
+  [PASS] 第二轮 20 笔全部 ok（实际 ok=20） — records=20 ok=20
+  [PASS] 第二轮无 reply_unknown（旧包未被当成未知/本轮回包）
+  [PASS] [第二轮] fwd-old 清理定时器恒为 1（实际 1） — {'route_count': 4, 'cleanup_timer_count': 1, 'sweep_interval_s': 5.0, 'route_ttl_s': 30.0, 'closed_generation_count': 4, 'routes': [{'run': 'run-1207-230050-2e647a', 'client': '127.0.0.1:57380', 'probes_seen': 8, 'age_ms': 35412, 'idle_ms': 31909, 'closed': True, 'ttl_remaining_s': 0.0}, {'run': 'run-1207-230059-baea5e', 'client': '127.0.0.1:38473', 'probes_seen': 1, 'age_ms': 25816, 'idle_ms': 25814, 'closed': True, 'ttl_remaining_s': 4.19}, {'run': 'run-1207-230059-422e56', 'client': '127.0.0.1:55505', 'probes_seen': 12, 'age_ms': 25713, 'idle_ms': 20211, 'closed': True, 'ttl_remaining_s': 9.79}, {'run': 'run-1207-230115-1f24a9', 'client': '127.0.0.1:51054', 'probes_seen': 8, 'age_ms': 9581, 'idle_ms': 6078, 'closed': True, 'ttl_remaining_s': 23.92}]}
+  [PASS] [第二轮] fwd-old 回程路由数只按轮次有界 ≤12（实际 4，与未回探测数无关） — ['run-1207-230050-2e647a', 'run-1207-230059-baea5e', 'run-1207-230059-422e56', 'run-1207-230115-1f24a9']
+  [PASS] [第二轮] fwd-new 清理定时器恒为 1（实际 1） — {'route_count': 4, 'cleanup_timer_count': 1, 'sweep_interval_s': 5.0, 'route_ttl_s': 30.0, 'closed_generation_count': 4, 'routes': [{'run': 'run-1207-230050-2e647a', 'client': '127.0.0.1:57380', 'probes_seen': 12, 'age_ms': 35412, 'idle_ms': 25911, 'closed': True, 'ttl_remaining_s': 4.09}, {'run': 'run-1207-230059-baea5e', 'client': '0.0.0.0:0', 'probes_seen': 0, 'age_ms': 25816, 'idle_ms': 25816, 'closed': True, 'ttl_remaining_s': 4.18}, {'run': 'run-1207-230059-422e56', 'client': '127.0.0.1:55505', 'probes_seen': 20, 'age_ms': 25713, 'idle_ms': 10212, 'closed': True, 'ttl_remaining_s': 19.79}, {'run': 'run-1207-230115-1f24a9', 'client': '127.0.0.1:51054', 'probes_seen': 12, 'age_ms': 9580, 'idle_ms': 79, 'closed': True, 'ttl_remaining_s': 29.92}]}
+  [PASS] [第二轮] fwd-new 回程路由数只按轮次有界 ≤12（实际 4，与未回探测数无关） — ['run-1207-230050-2e647a', 'run-1207-230059-baea5e', 'run-1207-230059-422e56', 'run-1207-230115-1f24a9']
+  [PASS] [第二轮] fwd-old 把同号旧 #1 回包计为 stale_generation 并丢弃（>0） — stale_generation_replies=26
+  [PASS] [第二轮] 引擎侧第二轮无任何外轮/未知回包参与判定 — 事件中无外轮回包记录
+  [PASS] 回声端 held_released 计数增长（旧包已在同号探测后补发） — {'held': 96, 'held_released': 65, 'held_dropped_overflow': 0}
+
+[3] 复位回声端扣包后再跑基线，验证可直接重开
+  [PASS] 手动补发残留扣留包成功 — {'ok': True, 'released': 31}
+  [PASS] [补发残留] fwd-old 跨轮旧包全部 stale 丢弃（累计 37>0） — stale_generation_replies=37
+  [PASS] [补发残留] fwd-new 跨轮旧包全部 stale 丢弃（累计 60>0） — stale_generation_replies=60
+  [PASS] 回声端扣包复位（hold 关闭）
+  [PASS] 基线轮 state=done
+  [PASS] 基线轮 20/20 成功
+  [PASS] 基线轮结论 confirmed
+  [PASS] [基线轮] fwd-old 清理定时器恒为 1（实际 1） — {'route_count': 3, 'cleanup_timer_count': 1, 'sweep_interval_s': 5.0, 'route_ttl_s': 30.0, 'closed_generation_count': 3, 'routes': [{'run': 'run-1207-230059-422e56', 'client': '127.0.0.1:55505', 'probes_seen': 12, 'age_ms': 35287, 'idle_ms': 29784, 'closed': True, 'ttl_remaining_s': 0.22}, {'run': 'run-1207-230115-1f24a9', 'client': '127.0.0.1:51054', 'probes_seen': 8, 'age_ms': 19154, 'idle_ms': 15652, 'closed': True, 'ttl_remaining_s': 14.35}, {'run': 'run-1207-230125-857b39', 'client': '127.0.0.1:51960', 'probes_seen': 8, 'age_ms': 9563, 'idle_ms': 6059, 'closed': True, 'ttl_remaining_s': 23.94}]}
+  [PASS] [基线轮] fwd-old 回程路由数只按轮次有界 ≤12（实际 3，与未回探测数无关） — ['run-1207-230059-422e56', 'run-1207-230115-1f24a9', 'run-1207-230125-857b39']
+  [PASS] [基线轮] fwd-new 清理定时器恒为 1（实际 1） — {'route_count': 3, 'cleanup_timer_count': 1, 'sweep_interval_s': 5.0, 'route_ttl_s': 30.0, 'closed_generation_count': 3, 'routes': [{'run': 'run-1207-230059-422e56', 'client': '127.0.0.1:55505', 'probes_seen': 20, 'age_ms': 35287, 'idle_ms': 19785, 'closed': True, 'ttl_remaining_s': 10.21}, {'run': 'run-1207-230115-1f24a9', 'client': '127.0.0.1:51054', 'probes_seen': 12, 'age_ms': 19154, 'idle_ms': 9652, 'closed': True, 'ttl_remaining_s': 20.35}, {'run': 'run-1207-230125-857b39', 'client': '127.0.0.1:51960', 'probes_seen': 12, 'age_ms': 9561, 'idle_ms': 60, 'closed': True, 'ttl_remaining_s': 29.94}]}
+  [PASS] [基线轮] fwd-new 回程路由数只按轮次有界 ≤12（实际 3，与未回探测数无关） — ['run-1207-230059-422e56', 'run-1207-230115-1f24a9', 'run-1207-230125-857b39']
+
+================================================================
+样例结果：42 通过 / 0 失败，共 42 项
+🎉 固定开销回程与跨轮次旧包隔离全部验证通过

@@ -122,6 +122,31 @@ const chipSeqs = () =>
     check("开始按钮恢复可用", doc.getElementById("btnStart").disabled === false);
     check("取消按钮已隐藏", doc.getElementById("btnCancel").style.display === "none");
 
+    console.log("\n[页面] 转发器回程状态卡片（固定开销核对）");
+    // 卡片每 1s 轮询 /api/forwarders，等待真实数据回填
+    await waitFor(() => {
+      const t = doc.getElementById("fwdOldTimers")?.textContent;
+      return t === "1"; // 清理定时器恒为 1
+    }, 8000, "转发器状态回填");
+    check("旧路卡片存在且清理定时器=1",
+      doc.getElementById("fwdBoxOld") && doc.getElementById("fwdOldTimers").textContent === "1",
+      doc.getElementById("fwdOldTimers")?.textContent);
+    check("新路卡片存在且清理定时器=1",
+      doc.getElementById("fwdBoxNew") && doc.getElementById("fwdNewTimers").textContent === "1",
+      doc.getElementById("fwdNewTimers")?.textContent);
+    const oldRoutes = doc.getElementById("fwdOldRoutes").textContent;
+    const newRoutes = doc.getElementById("fwdNewRoutes").textContent;
+    check("两路回程路由数为有界小整数（按轮次，不随探测数增长）",
+      Number.isInteger(+oldRoutes) && +oldRoutes >= 0 && +oldRoutes <= 4 &&
+      Number.isInteger(+newRoutes) && +newRoutes >= 0 && +newRoutes <= 4,
+      `old=${oldRoutes} new=${newRoutes}`);
+    check("卡片明细含轮次 run/TTL 信息",
+      doc.getElementById("fwdOldDetail").textContent.includes("清扫间隔") &&
+      doc.getElementById("fwdNewDetail").textContent.includes("TTL"));
+    check("跨轮旧包丢弃计数已渲染（整数）",
+      Number.isInteger(+doc.getElementById("fwdOldStale").textContent) &&
+      Number.isInteger(+doc.getElementById("fwdNewStale").textContent));
+
     await new Promise((r) => setTimeout(r, 500));
     if (jsErrors.length) {
       console.log("\n页面 JS 错误：");

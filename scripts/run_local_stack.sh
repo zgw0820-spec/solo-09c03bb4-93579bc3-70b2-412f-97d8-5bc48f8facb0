@@ -35,8 +35,8 @@ start() {
   echo "[runner] started $name pid=$pid log=$LOGDIR/$name.log"
 }
 
-echo "[runner] 启动 echo UDP:9000 + health:8090"
-start echo "$PY" -m app.echo_server
+echo "[runner] 启动 echo UDP:9000 + health:8090 + control:8091"
+start echo env ECHO_CONTROL_PORT=8091 "$PY" -m app.echo_server
 
 echo "[runner] 启动 fwd-old UDP:9101 ctrl:8081"
 start fwd-old "$PY" -m app.forwarder --name old \

@@ -485,6 +485,17 @@ class ProbeRun:
             probe = decode_probe(data)
             if probe is None:
                 continue
+            # 防御层：回包必须属于本轮演练。转发器已按轮次号隔离回程
+            # （旧轮关闭后不再转发），这里再校验一次，确保即使旧轮回包
+            # 因网络/配置异常到达引擎，也绝不会凭同号被记入新一轮。
+            reply_run = str(probe.get("run") or "")
+            if reply_run != self.id:
+                self.add_event(
+                    "reply_stale_generation",
+                    seq=int(probe.get("seq", -1)),
+                    message=f"收到外轮回包 run={reply_run}（本轮={self.id}），丢弃不参与判定",
+                )
+                continue
             seq = int(probe["seq"])
             rec = self.records.get(seq)
             if rec is None:

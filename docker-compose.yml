@@ -19,12 +19,16 @@ services:
       ECHO_HOST: "0.0.0.0"
       ECHO_PORT: "9000"
       HEALTH_PORT: "8090"
+      ECHO_CONTROL_PORT: "8091"
     expose:
       - "9000/udp"
       - "8090/tcp"
-    # 健康端口仅发布到宿主机回环，便于本机验收脚本/排障；UDP 9000 不发布。
+      - "8091/tcp"
+    # 健康/控制端口仅发布到宿主机回环，便于本机验收脚本/排障与扣包样例；
+    # UDP 9000 不发布。
     ports:
       - "127.0.0.1:8090:8090"
+      - "127.0.0.1:8091:8091"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=3).status==200 else 1)"]
       interval: 2s
@@ -113,3 +117,27 @@ services:
       retries: 15
       start_period: 5s
     restart: unless-stopped
+
+  # 本地样例（不随默认栈启动）：
+  #   docker compose --profile sample run --rm stale-sample
+  # 经 web API 连跑两轮，让回声端在第二轮发出同号探测后才补发第一轮旧包，
+  # 核对两路转发器回程路由数/清理定时器数不随未回探测增长，且旧包不记入新一轮。
+  stale-sample:
+    image: udp-cutover-drill:latest
+    profiles: ["sample"]
+    working_dir: /workspace
+    command: ["python", "scripts/stale_reply_sample.py"]
+    environment:
+      WEB_BASE: "http://web:8000"
+      ECHO_CTRL: "http://echo:8091"
+      FWD_OLD_CTRL: "http://fwd-old:8081"
+      FWD_NEW_CTRL: "http://fwd-new:8082"
+    depends_on:
+      echo:
+        condition: service_healthy
+      fwd-old:
+        condition: service_healthy
+      fwd-new:
+        condition: service_healthy
+      web:
+        condition: service_healthy

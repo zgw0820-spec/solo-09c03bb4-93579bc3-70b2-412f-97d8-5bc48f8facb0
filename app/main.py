@@ -38,6 +38,8 @@ FWD_OLD_CTRL = os.environ.get("FWD_OLD_CTRL", "http://fwd-old:8081")
 FWD_NEW_HOST = os.environ.get("FWD_NEW_HOST", "fwd-new")
 FWD_NEW_PORT = int(os.environ.get("FWD_NEW_PORT", "9102"))
 FWD_NEW_CTRL = os.environ.get("FWD_NEW_CTRL", "http://fwd-new:8082")
+# 回声端扣包控制面（仅本地样例使用；不配也不影响正常演练）。
+ECHO_CTRL = os.environ.get("ECHO_CTRL", "http://echo:8091")
 
 
 # ---------------------------------------------------------------------------
@@ -232,11 +234,25 @@ async def create_run(req: RunRequest) -> dict[str, str]:
         slots=slots,
         endpoints={"old": (FWD_OLD_HOST, FWD_OLD_PORT), "new": (FWD_NEW_HOST, FWD_NEW_PORT)},
     )
+    # 开放本轮轮次：两路转发器只接受该轮探测建立回程路由，未登记轮次
+    # （外部/旧轮伪造数据报）一律拒绝，回程状态不被异常流量污染。
+    try:
+        await asyncio.to_thread(control.arm_generation, FWD_OLD_CTRL, run.id)
+        await asyncio.to_thread(control.arm_generation, FWD_NEW_CTRL, run.id)
+    except RuntimeError as exc:
+        await asyncio.to_thread(control.reset_fault, FWD_OLD_CTRL)
+        await asyncio.to_thread(control.reset_fault, FWD_NEW_CTRL)
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
     manager.add(run)
     task = asyncio.create_task(run.execute())
 
     async def _reset_faults() -> None:
         # 演练结果已在 execute 的 finally 中定格；复位放在线程里做，避免阻塞循环。
+        # 先显式关闭两路转发器上本轮的回程路由：旧轮回包此后一律不再转发，
+        # 取消后立即重开也不会把旧轮回包记进新一轮；再复位故障配置。
+        await asyncio.to_thread(control.close_generation, FWD_OLD_CTRL, run.id)
+        await asyncio.to_thread(control.close_generation, FWD_NEW_CTRL, run.id)
         await asyncio.to_thread(control.reset_fault, FWD_OLD_CTRL)
         await asyncio.to_thread(control.reset_fault, FWD_NEW_CTRL)
 
@@ -246,6 +262,24 @@ async def create_run(req: RunRequest) -> dict[str, str]:
 
     task.add_done_callback(_on_done)
     return {"id": run.id}
+
+
+@app.get("/api/forwarders")
+async def forwarder_status() -> dict[str, Any]:
+    """两路转发器的实时回程状态（供页面核对固定开销：路由数/清理定时器数）。"""
+
+    async def _one(label: str, base_url: str) -> dict[str, Any]:
+        try:
+            data = await asyncio.to_thread(control.get_json, base_url.rstrip("/") + "/stats")
+            return {"name": label, "ok": True, **data}
+        except RuntimeError as exc:
+            return {"name": label, "ok": False, "error": str(exc)}
+
+    old_status, new_status = await asyncio.gather(
+        _one("old", FWD_OLD_CTRL),
+        _one("new", FWD_NEW_CTRL),
+    )
+    return {"forwarders": [old_status, new_status]}
 
 
 @app.get("/api/runs/{run_id}")

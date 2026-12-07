@@ -12,7 +12,7 @@ cd "$ROOT"
 export PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}"
 export PYTHONUNBUFFERED=1
 
-"$PY" -m app.echo_server >"$LOGDIR/echo.log" 2>&1 & PIDS+=("$!")
+ECHO_CONTROL_PORT=8091 "$PY" -m app.echo_server >"$LOGDIR/echo.log" 2>&1 & PIDS+=("$!")
 "$PY" -m app.forwarder --name old --listen-port 9101 \
   --echo-host 127.0.0.1 --echo-port 9000 --control-port 8081 >"$LOGDIR/fwd-old.log" 2>&1 & PIDS+=("$!")
 "$PY" -m app.forwarder --name new --listen-port 9102 \

@@ -9,16 +9,19 @@
 
 | 需求 | 实现位置 | 说明 |
 | --- | --- | --- |
-| FastAPI 演练页 | `app/main.py` + `app/static/index.html` | 单文件原生 JS 页面，无外部 CDN，内网可直接用 |
-| 带编号探测包经两路转发器到同一回声端 | `app/protocol.py`、`app/engine.py`、`app/forwarder.py`、`app/echo_server.py` | JSON 数据报含 `seq/path/run/ts`；两转发器都转发到同一个 `echo:9000`，回声端原样回显 |
+| FastAPI 演练页 | `app/main.py` + `app/static/index.html` | 单文件原生 JS 页面，无外部 CDN，内网可直接用；新增「两路转发器回程状态」卡片 |
+| 带编号探测包经两路转发器到同一回声端 | `app/protocol.py`、`app/engine.py`、`app/forwarder.py`、`app/echo_server.py` | JSON 数据报含 `seq/path/run/ts`；**线格式不变**，两转发器都转发到同一个 `echo:9000`，回声端原样回显 |
+| **回程定位固定开销：回程状态/清理定时器不随未回探测数增长** | `app/forwarder.py` 的 `GenerationRouter` | 按**轮次号 run** 定位回程：每轮每条路径仅 1 条回程路由；全进程仅 1 个周期清扫定时器（`call_later` 自续期），回声端停答也不增长 |
+| **取消后可直接重开** | `main.py` 收尾 `generation/close` + 转发器 TTL 清扫 | 旧轮关闭后路由进入 TTL 宽限保留；重开即 arm 新一轮，互不影响 |
+| **旧回包撞上新一轮同号探测也不记入新一轮，新探测按原时限结算** | 转发器 stale 丢弃 + 引擎 `run` 字段双校验 | 旧轮回包在转发器按 stale_generation 丢弃；引擎 `_receive_loop` 再校验 `run`，同号外轮包绝不参与判定 |
+| **Docker Compose 启动 + 本地样例（回声端下一轮同号探测后才返回旧包）** | `docker-compose.yml`、`app/echo_server.py` 扣包控制面、`scripts/stale_reply_sample.py` | `docker compose --profile sample run --rm stale-sample`；回声端 `/hold` 扣留、同号新探测到达时先补发旧包 |
 | 可设切换时刻 / 总观察时长 / 每路发包上限 / 单包等待时限 | 页面表单 → `RunRequest` → `RunConfig` | 另加「发包间隔」使上限与时长可调度；带范围与交叉校验 |
-| 到点后只从新路发，旧路在途回包按原编号和时限判定 | `engine.plan_slots()` + `ProbeRun` | 旧路槽位严格早于切换点，切换点首槽归新路；在途记录不撤销，回包按原 `seq` 关联 |
+| 到点后只从新路发，旧路在途回包按原编号和时限判定 | `engine.plan_slots()` + `ProbeRun` | 旧路槽位严格早于切换点，切换点首槽归新路；在途记录不撤销 |
 | 回包须赶在总时限内 | `ProbeRecord.deadline_mono` | 截止时刻 = `min(发送单调时刻 + wait_ms, t0 + total_s)` |
 | 标记旧路最后成功 / 新路第一成功的**发包时刻**，列出其间未成功编号 | `engine.analyze()` + 页面结论卡/时间线/chips | 标记取发送时刻极值；区间为两标记编号之间的全部非成功记录 |
 | 缺任一侧成功证据标「待确认」 | `analyze()` 返回 `verdict=pending` + 原因 | 页面琥珀色横幅列出缺哪一侧、各发了多少笔 |
-| Docker Compose 启动 | `Dockerfile`、`docker-compose.yml` | 4 个服务 + 健康检查 + 依赖顺序 |
-| 网页可试跑「旧路慢回」「新路短时丢包」 | 页面两个场景按钮（另加组合、基线） | 故障由后端按本轮排期把**编号级**故障配置下发给对应转发器 |
-| 收尾核对 + 关键操作试跑 + 报告 | `scripts/e2e_check.py`、`scripts/frontend_smoke.cjs`、`docs/` | 59 项 API 断言 + 24 项页面 DOM 断言全部通过（见第 7 节） |
+| 网页可试跑「旧路慢回」「新路短时丢包」并查看两路回程状态/清理定时器实际数量与探测结果 | 页面场景按钮 + `/api/forwarders` | 故障按排期编号下发；回程卡片每秒刷新真实 `route_count / cleanup_timer_count / stale 丢弃 / 慢回任务数` |
+| 收尾核对 + 关键操作试跑 + 报告 | `scripts/e2e_check.py`、`scripts/frontend_smoke.cjs`、`scripts/test_fixed_overhead.py`、`scripts/stale_reply_sample.py`、`docs/` | 59 项 API + 30 项页面 + 18 项单元 + 42 项跨轮样例断言全部通过（见第 7 节） |
 
 ---
 
@@ -50,12 +53,12 @@
 
 | 服务 | UDP 数据面（仅内网） | HTTP 控制/健康 | 宿主发布 |
 | --- | --- | --- | --- |
-| `web` | — | `8000`（FastAPI） | `0.0.0.0:8000 → 8000`（页面入口） |
-| `fwd-old` | `9101` | `8081`（`/health`、`/fault`、`/reset`、`/stats`） | `127.0.0.1:8081` |
-| `fwd-new` | `9102` | `8082` | `127.0.0.1:8082` |
-| `echo` | `9000` | `8090`（`/health`） | `127.0.0.1:8090` |
+| `web` | — | `8000`（FastAPI，含 `GET /api/forwarders` 聚合回程状态） | `0.0.0.0:8000 → 8000`（页面入口） |
+| `fwd-old` | `9101` | `8081`（`/health`、`/stats`、`/fault`、`/reset`、`/generation/arm`、`/generation/close`） | `127.0.0.1:8081` |
+| `fwd-new` | `9102` | `8082`（同上端点） | `127.0.0.1:8082` |
+| `echo` | `9000` | `8090`（`/health`）、`8091`（扣包 `/hold`、`/release`、`/reset`，默认关闭规则） | `127.0.0.1:8090`、`127.0.0.1:8091` |
 
-> 三个配套服务的 HTTP 端口只绑定宿主机回环，仅供验收脚本直连健康检查与排障；UDP 数据面不发布，外部只能经 `web` 页面驱动。
+> 三个配套服务的 HTTP 端口只绑定宿主机回环，仅供验收脚本直连健康检查与排障；UDP 数据面不发布，外部只能经 `web` 页面驱动。转发器回程定位按轮次号：每条路径每轮 1 条回程路由、全进程 1 个清理定时器，数量与未回探测数无关。
 
 ---
 
@@ -79,12 +82,17 @@
 │   └── static/index.html      # 单页演练台（CSS/JS 全内联，无外部依赖）
 ├── scripts/
 │   ├── e2e_check.py           # 端到端验收（纯标准库，59 项断言）
+│   ├── test_fixed_overhead.py # 固定开销回程/跨轮隔离 进程内验证（18 项断言）
+│   ├── stale_reply_sample.py  # 回声端停答压力 + 跨轮同号旧包隔离样例（42 项断言）
 │   ├── run_local_stack.sh     # 无 Docker 时用本机 Python 起等价四进程并跑验收
 │   ├── serve_stack.sh         # 仅起四进程常驻（手工/页面冒烟用）
-│   └── frontend_smoke.cjs    # jsdom 页面 DOM 冒烟（可选）
+│   └── frontend_smoke.cjs    # jsdom 页面 DOM 冒烟（含回程状态卡片，30 项断言）
 └── docs/
-    ├── e2e-验收输出.txt        # 最近一次 59/59 完整验收输出（含服务日志尾）
-    └── 页面冒烟输出.txt        # 最近一次 24/24 页面 DOM 冒烟输出
+    ├── 固定开销改造-回归输出.txt      # 单元 18 项 + e2e 59 项
+    ├── 固定开销改造-跨轮样例输出.txt  # 停答压力 + 跨轮同号旧包 42 项
+    ├── 固定开销改造-页面冒烟输出.txt  # 页面 DOM 30 项
+    ├── e2e-验收输出.txt        # 历史验收输出（平台基线）
+    └── 页面冒烟输出.txt        # 历史页面冒烟输出（平台基线）
 ```
 
 ---
@@ -110,6 +118,16 @@ python3 scripts/e2e_check.py http://127.0.0.1:8000
 
 该脚本会自动发起 6 轮演练（基线 / 旧路慢回 / 新路丢包 / 组合 / 缺证据待确认 / 取消与 409），并直连 `127.0.0.1:8081|8082|8090` 检查配套服务。
 
+跨轮次旧包隔离 + 固定开销本地样例（题目指定场景；`stale-sample` 用 compose profile 隔离，不属于默认栈）：
+
+```bash
+docker compose --profile sample run --rm stale-sample
+# 等价的本机裸进程方式：bash scripts/serve_stack.sh 后
+#   python scripts/stale_reply_sample.py
+```
+
+它会让回声端先停答扣留一整轮（核对两路回程路由/清理定时器不随未回数增长），再在第二轮发出同号 `#1` 探测后补发第一轮旧包（核对旧包不记入新一轮、新轮按原时限全成功），最后复位复跑基线。
+
 收尾：
 
 ```bash
@@ -117,7 +135,7 @@ docker compose down               # 停止并删除容器/网络
 docker compose logs -f web fwd-old fwd-new echo
 ```
 
-> 演练记录只保存在 `web` 进程内存（最近 30 次），重启容器即清空；转发器故障配置在每轮结束后由 web 自动复位。
+> 演练记录只保存在 `web` 进程内存（最近 30 次），重启容器即清空；转发器故障配置在每轮结束后由 web 自动复位。回声端扣包控制口 8091 仅映射到宿主机回环，默认不配置任何扣包规则，行为与纯回声端一致。
 
 ### 无 Docker 环境的等价本地运行（本次实测采用）
 
@@ -199,6 +217,46 @@ bash scripts/run_local_stack.sh           # 自动起 echo/两个转发器/web �
 
 ---
 
+## 6A. 固定开销回程定位与跨轮次隔离（本次改造核心）
+
+### 旧实现的问题
+
+旧 `RelayProtocol` 为**每笔未回探测**维护 `pending: dict[seq -> (client_addr, born)]`，并对每笔调用一次 `loop.call_later(30, cleanup, seq)`。当回声端停答（或大量慢回/丢包）时，两路转发器保留的回程状态条数与清理定时器数量都随未回探测数 **O(n) 线性增长**；同时旧 `pending` 只按 `seq` 关联，新一轮复用同号探测时，迟到的旧轮回包存在误关联风险。
+
+### 新实现：按轮次（run）的有界路由表 `GenerationRouter`
+
+- **每轮每条路径恰好 1 条回程路由**：同一次演练（同一 `run`）的探测全部来自引擎同一个 UDP 端点，因此路由键用探测包内既有的 `run` 轮次号，值只存发起方地址 + 最近活动时间 + 累计探测数。无论该轮发 20 笔还是数百笔、无论多少笔没回，路由都是 1 条。
+- **清理定时器全进程恒为 1 个**：用单个 `call_later(SWEEP_INTERVAL_S=5s)` 周期自续期清扫，按 `ROUTE_TTL_S=30s` 淘汰过期路由与关闭历史；不再有任何“每笔一个定时器”。
+- **轮次门禁 arm / close**：
+  - 开跑前 web 对两路转发器 `POST /generation/arm {"run": <id>}`，只有已开放轮次的探测才登记/转发；未开放轮次（外部或旧轮伪造数据报）直接拒绝，回程状态不被异常流量污染。
+  - 演练结束/取消后 web `POST /generation/close {"run": <id>}`，路由标记关闭并记入有界关闭历史（最多 16 条）；该轮回包此后一律不再转发。
+  - 路由在关闭后仍保留一个 TTL 宽限，期间正常轮次的迟到回包仍能转回（由引擎按原时限判迟到），但**已关闭轮次**回包按 `stale_generation` 丢弃、**未知轮次**按 `orphan` 丢弃。
+- **引擎第二道防线**：`ProbeRun._receive_loop` 对每个回包校验 `probe["run"] == self.id`，不符则记 `reply_stale_generation` 事件并丢弃。即使转发器被绕过，旧轮同号包也不可能记入新一轮。
+- **协议与判定不变**：UDP 探测包线格式（`v/seq/path/run/ts` JSON）完全不变，回声端继续原样回显；丢包、慢回、断流仍由引擎按原双截止规则判定。
+
+观测：`GET http://<fwd>/stats`（或 web 聚合的 `GET /api/forwarders`）返回
+`router.route_count`、`router.cleanup_timer_count`（恒为 1）、每条路由的 `run/client/probes_seen/idle/ttl_remaining/closed`、`stats.stale_generation_replies` 等，页面「两路转发器回程状态」卡片每秒刷新这些**实际数量**。
+
+### 回声端扣包控制面（仅样例/演练，默认关闭）
+
+`app/echo_server.py` 新增控制 HTTP（`ECHO_CONTROL_PORT`，默认 8091），不改变默认纯回显行为：
+
+- `POST /hold {"seqs":[1], "hold_all":false}`：命中探测不立即回显，按来源转发器地址分别扣留（每来源有界，超量丢最旧并计数）；
+- 当被扣留编号的探测**再次以另一个 `run` 到达**时，回声端**先补发该来源同号旧包、再正常回显本轮新包**，精确复现“回声端在下一轮发出同号探测后才返回旧包”；
+- `POST /release` 手动补发全部扣留包；`POST /reset` 清规则并丢弃扣留包。
+
+### 本地样例（题目指定场景）
+
+- Docker Compose：`docker compose up --build -d` 后
+  `docker compose --profile sample run --rm stale-sample`
+  （`stale-sample` 用 profile 隔离，不属于默认栈）。
+- 本机裸进程：`bash scripts/serve_stack.sh` 后另开终端
+  `python scripts/stale_reply_sample.py`。
+
+样例三段：① 回声端 `hold_all` 停答，一轮 32 笔全未回，核对两路 `cleanup_timer_count` 恒为 1、本轮每路仅 1 条路由承载全部探测；② 第一轮只扣 #1，第二轮同号 #1 发出后回声端补发旧包，旧包被 fwd-old 计 `stale_generation` 丢弃、引擎 20 笔全 ok；③ release/reset 后基线复跑 20/20，验证取消/异常后可直接重开。
+
+---
+
 ## 7. 实测结果（2026-12-07，本工作区沙箱）
 
 ### 7.1 环境说明（如实记录）
@@ -229,51 +287,74 @@ bash scripts/run_local_stack.sh           # 自动起 echo/两个转发器/web �
 
 此外断言覆盖：四个服务健康端口、首页 200 且含两个试跑按钮与标题、页面无外部 CDN、`/api/defaults` 含四场景、`switch` 事件存在、统计计数与 RTT 聚合正确。
 
-### 7.3 页面 DOM 冒烟：24/24 通过、0 页面脚本错误
+### 7.3 页面 DOM 冒烟：30/30 通过、0 页面脚本错误
 
-`node scripts/frontend_smoke.cjs`（jsdom 加载真实 `index.html`，`fetch` 指向在跑的真实后端，由脚本点击按钮驱动三轮真实演练），输出存于 `docs/页面冒烟输出.txt`：
+`node scripts/frontend_smoke.cjs`（jsdom 加载真实 `index.html`，`fetch` 指向在跑的真实后端，由脚本点击按钮驱动三轮真实演练），输出存于 `docs/固定开销改造-页面冒烟输出.txt`：
 
 ```
 🎉 页面 DOM 冒烟全部通过（3 轮真实演练经页面驱动）
 ```
 
-核验到：状态 pill 变「已完成」；旧路慢回后卡片 `#5 / #9 / 2.00 s`、chips 为 `#6旧路 · 迟到 952ms` 等、明细表 20 行、SVG 含 `旧末 #5`/`新首 #9` 标签与 3 个失败菱形、事件日志含切换与迟到；新路丢包后 `#8 / #12`、chips `#9/#10/#11 等待超时`；主按钮基线轮结束后统计 `20/20`、按钮恢复可用、取消按钮隐藏；`jsdomError` 为 0。页面内联脚本另经 `node --check` 语法校验。
+核验到：状态 pill 变「已完成」；旧路慢回后卡片 `#5 / #9 / 2.00 s`、chips 为 `#6旧路 · 迟到 952ms` 等、明细表 20 行、SVG 含 `旧末 #5`/`新首 #9` 标签与 3 个失败菱形、事件日志含切换与迟到；新路丢包后 `#8 / #12`、chips `#9/#10/#11 等待超时`；主按钮基线轮结束后统计 `20/20`、按钮恢复可用、取消按钮隐藏；新增「两路转发器回程状态」卡片两路 `清理定时器=1`、回程路由数为有界小整数、明细含 run/TTL、跨轮旧包丢弃计数已渲染；`jsdomError` 为 0。页面内联脚本另经 `node --check` 语法校验。
 
 ### 7.4 验证过程中发现并修复的两个真实缺陷
 
 1. **转发器地址解析误用常量**：`forwarder.resolve_echo_addrs()` 初版使用不存在的 `asyncio.IPPROTO_UDP`，进程启动即 `AttributeError`，健康检查超时。改为 `socket.SOCK_DGRAM` 后四服务正常。
-2. **uvloop 下裸 socket 发送不可用（会影响 Docker 镜像）**：引擎初版用 `loop.sock_sendto()` 发探测，在 uvicorn `[standard]` 默认启用的 **uvloop 0.23.0** 下直接抛 `NotImplementedError`（标准 asyncio 循环下正常，故首次直跑引擎未暴露），表现为每轮只发出 `#1` 就进入 `error`。已将引擎 UDP 层重构为 `create_datagram_endpoint + DatagramProtocol + asyncio.Queue + transport.sendto()`，对 asyncio/uvloop 均兼容；重构后在 uvicorn+uvloop 下 59/59 全绿。这也是必须「以与 Compose 相同的 uvicorn 启动方式试跑」的原因。
+2. **uvloop 下裸 socket 发送不可用（会影响 Docker 镜像）**：引擎初版用 `loop.sock_sendto()` 发探测，在 uvicorn `[standard]` 默认启用的 **uvloop 0.23.0** 下直接抛 `NotImplementedError`（标准 asyncio 循环下正常，故首次直跑引擎未暴露），表现为每轮只发出 `#1` 就进入 `error`。已将引擎 UDP 层重构为 `create_datagram_endpoint + DatagramProtocol + asyncio.Queue + transport.sendto()`，对 asyncio/uvloop 均兼容；重构后在 uvicorn+uvloop 下全部验收全绿。
 
-静态核对：`python -m compileall` 通过、`pyflakes app scripts/e2e_check.py` 无告警、所有模块可导入、`docker-compose.yml` YAML 合法。
+### 7.5 本次固定开销改造的实测（2026-12-07，同沙箱四进程栈）
+
+输出分别存于 `docs/固定开销改造-回归输出.txt`、`docs/固定开销改造-跨轮样例输出.txt`、`docs/固定开销改造-页面冒烟输出.txt`：
+
+- **进程内单元级 18/18**（`scripts/test_fixed_overhead.py`）：单轮 300 笔探测后 `route_count=1`、`cleanup_timer_count=1`、该路由 `probes_seen=300`；未 arm 轮次拒绝登记；关闭轮回包 `stale_generation`、未知轮 `unknown`；TTL 后路由与关闭历史回收、定时器仍为 1；同号外轮包引擎拒收。
+- **端到端回归 59/59**（`scripts/e2e_check.py`）：基线/旧路慢回/新路丢包/组合/缺证据/取消+409 全部维持原判定，证明改造未改变丢包、慢回、断流规则。
+- **跨轮样例 42/42**（`scripts/stale_reply_sample.py`）：
+  - 回声端停答一轮 32 笔全未回（`held_total=32`），两路在探测进行中与结束后 `cleanup_timer_count` 恒为 1、本轮每路仅 1 条路由（旧路 `probes_seen=12`、新路 `=20`）承载全部探测，回程状态不随未回数增长；
+  - 第一轮仅扣 #1，第二轮同号 #1 发出时回声端补发旧包，`fwd-old` 计 `stale_generation_replies>0` 丢弃，引擎第二轮 20/20 全 ok、无任何外轮/未知回包参与判定；
+  - 手动 release 压力轮残留时两路都把已关闭轮次旧包计 stale 丢弃；reset 后基线 20/20，证明取消/异常后可直接重开。
+- **裸 UDP 两层隔离实测**：未 arm 的伪造轮次数据报被转发器拒绝（无回显）；arm 后正常回显；`generation/close` 后同轮回包不再转出。
+- **取消后立即重开实测**：长演练取消（`state=canceled`）后立刻再开一轮，新轮 20/20 成功、`confirmed`；转发器两路定时器仍为 1，旧轮路由 `closed=true`。
+- 静态核对：`python -m compileall` 通过、`pyflakes app scripts/*.py` 无告警、`docker-compose.yml` 经 PyYAML 解析合法（含 `stale-sample` profile 与 echo 8091 端口）。
+
+### 7.6 历史缺陷记录
+
+1. **转发器地址解析误用常量**：见 7.4。
+2. **uvloop 下裸 socket 发送不可用**：见 7.4。
+3. **本次改造中发现的“任意数据报都建回程”隐患**：初版改造在收到探测时即按 `run` 建路由，裸 UDP 测试发现伪造的未登记轮次包也能借回声端回显建立回程状态。已改为 web 开跑前显式 `generation/arm` 门禁，未开放轮次一律拒绝登记/转发，并补回归测试。
 
 ---
 
-## 8. 改动核对（本次新增文件）
+## 8. 改动核对
 
-工作区初始 git 提交为空树（`initial: platform archive`，无受跟踪文件），本次全部为新增未跟踪文件，未执行 commit（按约定仅在明确要求时提交）：
+本次在既有平台上做**原地改造**（git 中同名文件为删除后重建的未跟踪状态，外加新增文件），未执行 commit（按约定仅在明确要求时提交）：
 
-- 新增容器化：`Dockerfile`、`requirements.txt`、`docker-compose.yml`、`.dockerignore`、`.gitignore`；
-- 新增后端：`app/__init__.py`、`app/protocol.py`、`app/echo_server.py`、`app/forwarder.py`、`app/engine.py`、`app/control.py`、`app/main.py`；
-- 新增前端：`app/static/index.html`（约 900 行，含表单、结论卡、SVG 时间线、明细表、日志与轮询）；
-- 新增验证与运行脚本：`scripts/e2e_check.py`、`scripts/run_local_stack.sh`、`scripts/serve_stack.sh`、`scripts/frontend_smoke.cjs`；
-- 留存实测证据：`docs/e2e-验收输出.txt`、`docs/页面冒烟输出.txt`。
+- 重写 `app/forwarder.py`：删除每笔 `pending` 表与每笔 `call_later` 清理，新增 `GenerationRouter`（按 run 的有界路由 + 单个周期清扫定时器）、`/generation/arm`、`/generation/close`、`stale_generation` 统计与 `/stats` 路由明细；
+- 改 `app/engine.py`：`_receive_loop` 增加回包 `run` 字段校验，外轮回包记 `reply_stale_generation` 并丢弃；
+- 改 `app/echo_server.py`：新增默认关闭的扣包控制面（`/hold`、`/release`、`/reset`，8091 口）与“同号新探测到达先补发旧包”逻辑，默认纯回显行为不变；
+- 改 `app/control.py`：新增 `arm_generation` / `close_generation` / `get_json` 与回声端扣包客户端；
+- 改 `app/main.py`：开跑前 arm 两轮、收尾 close 两轮，新增 `GET /api/forwarders` 聚合回程状态；
+- 改 `app/static/index.html`：新增「两路转发器回程状态」卡片，每秒展示两路实际回程路由数、清理定时器数（恒 1）、跨轮旧包丢弃数、慢回延迟任务数及路由明细；
+- 改 `docker-compose.yml`：echo 发布 8091、新增 `stale-sample`（profile `sample`）服务；改 `Dockerfile` 复制 `scripts/`；改本地栈脚本带起 8091；
+- 新增 `scripts/stale_reply_sample.py`（跨轮旧包 + 固定开销样例，42 项断言）、`scripts/test_fixed_overhead.py`（进程内 18 项断言）；
+- 留存证据：`docs/固定开销改造-回归输出.txt`、`docs/固定开销改造-跨轮样例输出.txt`、`docs/固定开销改造-页面冒烟输出.txt`。
 
 建议复核命令：
 
 ```bash
 git -C /workspace status --short
-/tmp/drillvenv/bin/python -m pyflakes /workspace/app /workspace/scripts/e2e_check.py
-python3 -c "import yaml; yaml.safe_load(open('/workspace/docker-compose.yml'))"
+python -m pyflakes app scripts/*.py
+python -c "import yaml; yaml.safe_load(open('docker-compose.yml'))"
+python scripts/test_fixed_overhead.py
 ```
 
 ---
 
 ## 9. 待完成项 / 后续建议
 
-1. **【首要】在具备 Docker 的主机执行一次容器验收**：本沙箱无 Docker 运行时，未能实际 `docker compose up --build`。建议在目标环境执行第 4 节命令，并用 `python3 scripts/e2e_check.py` 复跑；重点确认镜像内 Python 3.12 下依赖构建与 uvloop 数据面（代码已做兼容）。
-2. **真实浏览器人工点验**：当前用 jsdom 验证了 DOM 逻辑与渲染产物，但未做视觉截图/交互录屏；建议在浏览器打开页面，分别点击两个试跑按钮确认时间线观感与移动端窄屏布局（CSS 已做 ≤1120 px 单列适配）。
-3. **对接真实网络设备的语义校准**：当前回声端/转发器是演练替身；割接实战时可把转发器替换为真实两路 UDP 路径（或让引擎直接向真实网关地址发编号探测），故障注入面板可改为只用于演练环境。
-4. **运行历史持久化与多用户**：目前历史在内存（最近 30 次）、单活跃演练约束；如需多人/审计，可加 SQLite 与运行列表 API、登录鉴权，并将 uvicorn 保持单 worker 或把 RunManager 外置。
-5. **故障模型增强**：现为「编号区间/前 N 笔」确定性注入；可扩展为相对开测的时间窗丢包、按概率丢包、抖动与乱序，并在时间线上区分注入事件与实测结果。
-6. **报告导出**：可增加 `GET /api/runs/{id}/export`（JSON/CSV）与 Markdown 割接窗口报告，便于网管归档。
-7. **生产加固**：页面目前无鉴权且绑定 `0.0.0.0:8000`，仅适合内网演练；正式使用应加反向代理、访问控制与 HTTPS。
+1. **【首要】在具备 Docker 的主机执行一次容器验收**：本沙箱仍无 Docker 运行时/CLI（`docker compose` 配置与 `stale-sample` profile 已写好并通过 YAML 校验，但未实际 build/up）。目标环境执行 `docker compose up --build -d` 后，分别跑 `python3 scripts/e2e_check.py` 与 `docker compose --profile sample run --rm stale-sample`；重点确认镜像内 Python 3.12 依赖构建、uvloop 数据面与 8091 控制口。
+2. **真实浏览器人工点验**：当前用 jsdom 验证了 DOM 逻辑（含新回程卡片）与渲染产物，未做视觉截图/交互录屏；建议浏览器打开页面确认回程卡片实时刷新观感与窄屏布局。
+3. **回声端扣包控制面的暴露范围**：8091 目前仅在 compose 映射到宿主机回环、容器间内网可达；正式环境若不需要样例能力，可去掉该端口发布或用环境变量关闭控制 HTTP。
+4. **对接真实网络设备的语义校准**：当前回声端/转发器是演练替身；割接实战可把转发器替换为真实两路 UDP 路径，故障注入与扣包面板仅保留在演练环境。
+5. **运行历史持久化与多用户**：历史在内存（最近 30 次）、单活跃演练约束；如需多人/审计可加 SQLite、鉴权，并把 RunManager 外置或保持单 worker。
+6. **报告导出**：可增加 `GET /api/runs/{id}/export`（JSON/CSV）与 Markdown 割接窗口报告，并把转发器回程状态快照随报告归档。
+7. **生产加固**：页面无鉴权且绑定 `0.0.0.0:8000`，仅适合内网演练；正式使用应加反向代理、访问控制与 HTTPS。
