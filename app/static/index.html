@@ -1,0 +1,911 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UDP 割接探测演练台 · 仓库扫码终端</title>
+<style>
+  :root {
+    --bg: #eef2f7;
+    --card: #ffffff;
+    --line: #dbe3ee;
+    --ink: #0f1f33;
+    --muted: #5d6b80;
+    --old: #2563eb;
+    --old-soft: #e8effd;
+    --new: #059669;
+    --new-soft: #e6f6f0;
+    --bad: #dc2626;
+    --bad-soft: #fdecec;
+    --warn: #b45309;
+    --warn-soft: #fdf3e3;
+    --ok: #047857;
+    --ok-soft: #e7f6f1;
+    --dark: #101c2e;
+    --radius: 12px;
+    --shadow: 0 1px 2px rgba(15, 31, 51, .06), 0 6px 18px rgba(15, 31, 51, .06);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    font-size: 14px;
+    line-height: 1.55;
+  }
+  header.topbar {
+    background: linear-gradient(120deg, #0b1626 0%, #16294a 55%, #1d3a63 100%);
+    color: #f4f8ff;
+    padding: 18px 24px;
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+    border-bottom: 3px solid #2f6fed;
+  }
+  header.topbar .logo {
+    width: 42px; height: 42px; border-radius: 10px;
+    background: rgba(255,255,255,.12);
+    display: grid; place-items: center; font-size: 22px;
+    border: 1px solid rgba(255,255,255,.22);
+  }
+  header.topbar h1 { font-size: 19px; margin: 0; letter-spacing: .5px; }
+  header.topbar .sub { font-size: 12.5px; color: #b9c8e2; margin-top: 2px; }
+  header.topbar .spacer { flex: 1; }
+  .health { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: #cdd9ee;
+    background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16);
+    padding: 6px 12px; border-radius: 999px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: #94a3b8; display: inline-block; }
+  .dot.ok { background: #34d399; box-shadow: 0 0 0 4px rgba(52,211,153,.18); }
+  .dot.bad { background: #f87171; box-shadow: 0 0 0 4px rgba(248,113,113,.18); }
+
+  .layout { max-width: 1480px; margin: 0 auto; padding: 18px;
+    display: grid; grid-template-columns: 408px minmax(0, 1fr); gap: 16px; align-items: start; }
+  @media (max-width: 1120px) { .layout { grid-template-columns: 1fr; } }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    box-shadow: var(--shadow); margin-bottom: 16px; overflow: hidden; }
+  .card > .card-h { padding: 12px 16px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14.5px; background: #fafcff; }
+  .card > .card-h .tag { font-weight: 500; font-size: 11.5px; color: var(--muted); }
+  .card > .card-b { padding: 16px; }
+
+  fieldset { border: none; padding: 0; margin: 0 0 14px; }
+  legend { font-size: 12.5px; font-weight: 700; color: #33415c; margin-bottom: 8px;
+    display: flex; align-items: center; gap: 6px; }
+  legend::before { content: ""; width: 4px; height: 14px; border-radius: 2px; background: var(--old); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+  label.field { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  label.field b { color: var(--ink); font-weight: 600; }
+  .inp { position: relative; }
+  .inp input[type=number] { width: 100%; padding: 8px 38px 8px 10px; border: 1px solid #c6d1e2;
+    border-radius: 8px; font-size: 14px; font-family: inherit; background: #fff; color: var(--ink); }
+  .inp input[type=number]:focus { outline: none; border-color: var(--old); box-shadow: 0 0 0 3px rgba(37,99,235,.14); }
+  .inp .unit { position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
+    font-size: 11.5px; color: #8a97ab; pointer-events: none; }
+
+  .fault-box { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px;
+    background: #fbfdff; }
+  .fault-box.old { border-left: 4px solid var(--old); }
+  .fault-box.new { border-left: 4px solid var(--new); }
+  .fault-box .fb-head { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13.5px; }
+  .fault-box .fb-head input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--old); cursor: pointer; }
+  .fault-box.new .fb-head input[type=checkbox] { accent-color: var(--new); }
+  .fault-box .fb-params { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px;
+    padding-top: 10px; border-top: 1px dashed var(--line); }
+  .fault-box .fb-desc { font-size: 11.5px; color: var(--muted); margin-top: 6px; }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    border-radius: 9px; border: 1px solid transparent; padding: 10px 14px; font-size: 14px;
+    font-weight: 600; font-family: inherit; cursor: pointer; transition: transform .05s ease, box-shadow .15s ease, background .15s; }
+  .btn:active { transform: translateY(1px); }
+  .btn:disabled { opacity: .55; cursor: not-allowed; }
+  .btn-primary { width: 100%; background: linear-gradient(120deg, #2563eb, #1d4ed8); color: #fff;
+    box-shadow: 0 4px 12px rgba(37,99,235,.3); padding: 12px; font-size: 15px; }
+  .btn-primary:hover:not(:disabled) { box-shadow: 0 6px 16px rgba(37,99,235,.4); }
+  .btn-ghost { background: #fff; border-color: #c6d1e2; color: #27364f; }
+  .btn-ghost:hover:not(:disabled) { border-color: var(--old); color: var(--old); background: var(--old-soft); }
+  .btn-danger { background: #fff; border-color: #f0b4b4; color: var(--bad); width: 100%; }
+  .btn-danger:hover:not(:disabled) { background: var(--bad-soft); }
+  .scenario-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+  .scenario-row .btn { padding: 9px 8px; font-size: 13px; }
+  .scenario-row .btn.old-sc { border-color: #b9cdf5; color: #1d4ed8; background: var(--old-soft); }
+  .scenario-row .btn.new-sc { border-color: #a7e2cf; color: #047857; background: var(--new-soft); }
+  .scenario-row .btn.combo-sc { border-color: #ecc98f; color: var(--warn); background: var(--warn-soft); }
+  .scenario-row .btn.base-sc { grid-column: 1 / -1; }
+  .form-error { display: none; margin-top: 10px; padding: 9px 12px; border-radius: 8px;
+    background: var(--bad-soft); color: #991b1b; border: 1px solid #f3c2c2; font-size: 12.5px; white-space: pre-wrap; }
+  .form-error.show { display: block; }
+
+  /* 状态条 */
+  .run-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 16px;
+    border-bottom: 1px solid var(--line); background: #fafcff; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px;
+    font-size: 12.5px; font-weight: 700; }
+  .pill.running { background: var(--old-soft); color: #1d4ed8; }
+  .pill.done { background: var(--ok-soft); color: var(--ok); }
+  .pill.canceled { background: #eef2f7; color: #475569; }
+  .pill.error { background: var(--bad-soft); color: var(--bad); }
+  .pill.created { background: #f1f5f9; color: #475569; }
+  .spin { width: 11px; height: 11px; border: 2px solid currentColor; border-top-color: transparent;
+    border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .run-meta { font-size: 12.5px; color: var(--muted); display: flex; gap: 16px; flex-wrap: wrap; }
+  .run-meta code { background: #eef2f8; padding: 1px 6px; border-radius: 5px; font-size: 11.5px; }
+
+  /* 结论横幅 */
+  .verdict { border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; border: 1px solid; }
+  .verdict.confirmed { background: linear-gradient(120deg, #e9f8f2, #f2fbf7); border-color: #aee3d2; }
+  .verdict.pending { background: linear-gradient(120deg, #fdf4e3, #fef9ef); border-color: #f0d3a3; }
+  .verdict.running { background: #f0f5ff; border-color: #c4d6f7; }
+  .verdict.canceled, .verdict.error { background: #f4f6fa; border-color: #d3dce9; }
+  .verdict h3 { margin: 0 0 4px; font-size: 15.5px; display: flex; align-items: center; gap: 8px; }
+  .verdict p { margin: 0; font-size: 12.8px; color: #41506a; }
+  .verdict .reasons { margin: 6px 0 0; padding-left: 18px; font-size: 12.8px; color: #92400e; }
+
+  .marker-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
+  @media (max-width: 720px) { .marker-grid { grid-template-columns: 1fr; } }
+  .marker-card { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; position: relative; overflow: hidden; }
+  .marker-card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; }
+  .marker-card.old::before { background: var(--old); }
+  .marker-card.new::before { background: var(--new); }
+  .marker-card.gap::before { background: var(--warn); }
+  .marker-card .mc-label { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .marker-card .mc-seq { font-size: 22px; font-weight: 800; margin: 2px 0; font-variant-numeric: tabular-nums; }
+  .marker-card.old .mc-seq { color: var(--old); }
+  .marker-card.new .mc-seq { color: var(--new); }
+  .marker-card.gap .mc-seq { color: var(--warn); font-size: 20px; }
+  .marker-card .mc-sub { font-size: 12px; color: #41506a; font-variant-numeric: tabular-nums; }
+  .marker-card .mc-empty { font-size: 13px; color: #94a3b8; font-weight: 600; margin: 6px 0; }
+
+  .missing-wrap { margin-bottom: 4px; }
+  .missing-title { font-size: 13px; font-weight: 700; margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 7px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px;
+    font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; border: 1px solid; }
+  .chip.fail { background: var(--bad-soft); border-color: #f3c2c2; color: #b91c1c; }
+  .chip.late { background: var(--warn-soft); border-color: #f0d3a3; color: var(--warn); }
+  .chip.pending-send { background: #f1f5f9; border-color: #d3dce9; color: #64748b; }
+  .chip .why { font-weight: 500; opacity: .85; }
+  .no-missing { font-size: 12.8px; color: var(--ok); background: var(--ok-soft); border: 1px solid #b6e4d4;
+    padding: 8px 12px; border-radius: 8px; display: inline-block; }
+
+  /* 时间线 */
+  .timeline-wrap { width: 100%; overflow-x: auto; }
+  svg.timeline { width: 100%; min-width: 760px; height: auto; display: block; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin: 4px 0 10px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .lg-dot { width: 11px; height: 11px; border-radius: 50%; display: inline-block; }
+  .lg-dia { width: 10px; height: 10px; background: var(--bad); transform: rotate(45deg); display: inline-block; }
+  .lg-line { width: 18px; height: 0; border-top: 3px dashed #f59e0b; display: inline-block; }
+
+  /* 统计 */
+  .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  @media (max-width: 900px) { .stats-grid { grid-template-columns: repeat(2, 1fr); } }
+  .stat { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: #fcfdff; }
+  .stat .s-label { font-size: 11.5px; color: var(--muted); }
+  .stat .s-value { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; margin-top: 1px; }
+  .stat .s-sub { font-size: 11px; color: var(--muted); }
+  .stat.old .s-value { color: var(--old); }
+  .stat.new .s-value { color: var(--new); }
+  .stat.ok .s-value { color: var(--ok); }
+  .stat.bad .s-value { color: var(--bad); }
+
+  /* 表格 */
+  .table-wrap { max-height: 380px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+  table.probes { width: 100%; border-collapse: collapse; font-size: 12.8px; font-variant-numeric: tabular-nums; }
+  table.probes th, table.probes td { padding: 8px 10px; text-align: left; border-bottom: 1px solid #edf1f7; white-space: nowrap; }
+  table.probes thead th { position: sticky; top: 0; background: #f3f6fb; color: #3b4a63; font-size: 12px; z-index: 2; }
+  table.probes tbody tr:hover { background: #f7faff; }
+  table.probes tr.row-fail { background: #fff8f8; }
+  table.probes tr.row-late { background: #fffaf1; }
+  .path-tag { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 700; }
+  .path-tag.old { background: var(--old-soft); color: #1d4ed8; }
+  .path-tag.new { background: var(--new-soft); color: #047857; }
+  .status-tag { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
+  .status-tag.ok { background: var(--ok-soft); color: var(--ok); }
+  .status-tag.timeout { background: var(--bad-soft); color: var(--bad); }
+  .status-tag.sent { background: #eef2f7; color: #475569; }
+  .status-tag.canceled { background: #eef2f7; color: #64748b; }
+  .muted-cell { color: #8a97ab; }
+
+  /* 事件日志 */
+  details.log-card summary { cursor: pointer; user-select: none; }
+  .event-log { max-height: 240px; overflow-y: auto; margin: 0; padding: 0; list-style: none;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+  .event-log li { padding: 5px 14px; border-bottom: 1px solid #f0f4f9; display: flex; gap: 10px; }
+  .event-log li .t { color: #8a97ab; flex: 0 0 64px; }
+  .event-log li .k { flex: 0 0 78px; font-weight: 700; }
+  .event-log li.k-send .k { color: #33415c; }
+  .event-log li.k-reply_ok .k { color: var(--ok); }
+  .event-log li.k-timeout .k, .event-log li.k-reply_late .k { color: var(--bad); }
+  .event-log li.k-switch .k { color: var(--warn); }
+  .event-log li.k-run_start .k, .event-log li.k-run_done .k { color: var(--old); }
+  .event-log li.k-run_canceled .k, .event-log li.k-run_error .k { color: var(--bad); }
+  .empty-hint { padding: 26px 16px; text-align: center; color: #94a3b8; font-size: 13px; }
+  footer.foot { max-width: 1480px; margin: 0 auto; padding: 0 20px 28px; color: #7c8aa0; font-size: 12px; }
+  footer.foot code { background: #e4eaf3; padding: 1px 6px; border-radius: 5px; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="logo">📡</div>
+  <div>
+    <h1>仓库扫码终端 · UDP 上联割接探测演练台</h1>
+    <div class="sub">编号探测包经「旧路 / 新路」两路转发器发往同一 UDP 回声端 · 自动圈定割接断流时段</div>
+  </div>
+  <div class="spacer"></div>
+  <div class="health"><span id="healthDot" class="dot"></span><span id="healthText">正在检查服务…</span></div>
+</header>
+
+<div class="layout">
+  <!-- ============================ 左：参数与操作 ============================ -->
+  <section>
+    <div class="card">
+      <div class="card-h">⚙️ 演练参数 <span class="tag">设定后开始一轮探测</span></div>
+      <div class="card-b">
+        <fieldset>
+          <legend>时序控制</legend>
+          <div class="grid2">
+            <div>
+              <label class="field" for="inSwitch">开测后<b>切换时刻</b></label>
+              <div class="inp"><input id="inSwitch" type="number" min="0.2" max="60" step="0.5" value="4"><span class="unit">秒</span></div>
+            </div>
+            <div>
+              <label class="field" for="inTotal">总观察<b>时长</b></label>
+              <div class="inp"><input id="inTotal" type="number" min="1" max="180" step="1" value="12"><span class="unit">秒</span></div>
+            </div>
+            <div>
+              <label class="field" for="inInterval">探测<b>发包间隔</b></label>
+              <div class="inp"><input id="inInterval" type="number" min="50" max="5000" step="50" value="500"><span class="unit">ms</span></div>
+            </div>
+            <div>
+              <label class="field" for="inWait">单包<b>等待时限</b></label>
+              <div class="inp"><input id="inWait" type="number" min="50" max="10000" step="50" value="700"><span class="unit">ms</span></div>
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>每路发包上限</legend>
+          <div class="grid2">
+            <div>
+              <label class="field" for="inOldCap">旧路最多发</label>
+              <div class="inp"><input id="inOldCap" type="number" min="1" max="100" step="1" value="12"><span class="unit">笔</span></div>
+            </div>
+            <div>
+              <label class="field" for="inNewCap">新路最多发</label>
+              <div class="inp"><input id="inNewCap" type="number" min="1" max="100" step="1" value="12"><span class="unit">笔</span></div>
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>故障注入（演练现象）</legend>
+          <div class="fault-box old">
+            <div class="fb-head">
+              <input type="checkbox" id="inOldSlow">
+              <label for="inOldSlow" style="cursor:pointer">旧路慢回（回包转发延迟）</label>
+            </div>
+            <div class="fb-params">
+              <div>
+                <label class="field" for="inSlowDelay">附加延迟</label>
+                <div class="inp"><input id="inSlowDelay" type="number" min="50" max="5000" step="50" value="950"><span class="unit">ms</span></div>
+              </div>
+              <div>
+                <label class="field" for="inSlowTail">作用于旧路末尾</label>
+                <div class="inp"><input id="inSlowTail" type="number" min="0" max="100" step="1" value="3"><span class="unit">笔</span></div>
+              </div>
+            </div>
+            <div class="fb-desc">延迟超过单包等待时限的旧路尾部探测将判超时，但前面的成功证据保留。</div>
+          </div>
+
+          <div class="fault-box new">
+            <div class="fb-head">
+              <input type="checkbox" id="inNewLoss">
+              <label for="inNewLoss" style="cursor:pointer">新路短时丢包（开头 burst）</label>
+            </div>
+            <div class="fb-params">
+              <div>
+                <label class="field" for="inLossBurst">丢弃新路开头</label>
+                <div class="inp"><input id="inLossBurst" type="number" min="0" max="100" step="1" value="3"><span class="unit">笔</span></div>
+              </div>
+            </div>
+            <div class="fb-desc">被丢探测在回声端无回包，按单包时限判失败；随后新路恢复正常。</div>
+          </div>
+        </fieldset>
+
+        <button id="btnStart" class="btn btn-primary">▶ 开始割接演练</button>
+        <button id="btnCancel" class="btn btn-danger" style="display:none;margin-top:10px">■ 取消本次演练</button>
+        <div class="scenario-row">
+          <button class="btn old-sc" data-sc="old_slow">试跑：旧路慢回</button>
+          <button class="btn new-sc" data-sc="new_loss">试跑：新路短时丢包</button>
+          <button class="btn combo-sc" data-sc="combined">试跑：组合断流</button>
+          <button class="btn btn-ghost base-sc" data-sc="baseline">填入基线参数（无故障）</button>
+        </div>
+        <div id="formError" class="form-error"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">📖 判定规则</div>
+      <div class="card-b" style="font-size:12.5px;color:#41506a">
+        <p style="margin:0 0 8px">① 编号全局连续；<b>切换时刻前只走旧路，到点后只走新路</b>。</p>
+        <p style="margin:0 0 8px">② 每笔回包须在 <code style="background:#eef2f8;padding:1px 5px;border-radius:4px">发送时刻 + 单包等待</code> 与
+          <code style="background:#eef2f8;padding:1px 5px;border-radius:4px">开测 + 总时长</code> 两者较早者之前到达。</p>
+        <p style="margin:0 0 8px">③ 切换时旧路在途回包不撤销，仍按原编号与时限判定；迟到回包不计成功。</p>
+        <p style="margin:0">④ 标记<b>旧路最后一笔成功的发包时刻</b>与<b>新路第一笔成功的发包时刻</b>，列出其间未成功探测号；任一侧无成功证据则结论标 <b style="color:var(--warn)">待确认</b>。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ 右：结果与可视化 ============================ -->
+  <section>
+    <div class="card">
+      <div class="run-bar">
+        <span id="statePill" class="pill created"><span class="dot" style="background:currentColor"></span>空闲</span>
+        <div class="run-meta">
+          <span>演练号 <code id="runId">—</code></span>
+          <span>已用时 <code id="runElapsed">0.0s</code></span>
+          <span>启动于 <code id="runT0">—</code></span>
+        </div>
+        <div class="spacer" style="flex:1"></div>
+        <span id="runHint" style="font-size:12px;color:var(--muted)"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">🎯 断流时段圈定结论</div>
+      <div class="card-b">
+        <div id="verdictBox" class="verdict running">
+          <h3>⏳ 尚未开始演练</h3>
+          <p>在左侧设置参数后点击「开始割接演练」，或直接使用下方场景试跑按钮。</p>
+        </div>
+        <div class="marker-grid" id="markerGrid">
+          <div class="marker-card old">
+            <div class="mc-label">旧路 · 最后一笔成功（发包时刻）</div>
+            <div class="mc-seq" id="mOldSeq">—</div>
+            <div class="mc-sub" id="mOldSub">暂无证据</div>
+          </div>
+          <div class="marker-card new">
+            <div class="mc-label">新路 · 第一笔成功（发包时刻）</div>
+            <div class="mc-seq" id="mNewSeq">—</div>
+            <div class="mc-sub" id="mNewSub">暂无证据</div>
+          </div>
+          <div class="marker-card gap">
+            <div class="mc-label">两标记间候选断流窗口</div>
+            <div class="mc-seq" id="mGap">—</div>
+            <div class="mc-sub" id="mGapSub">等待两侧成功证据</div>
+          </div>
+        </div>
+        <div class="missing-wrap">
+          <div class="missing-title">🔢 其间未成功的探测号 <span class="tag" id="missingCount" style="font-weight:500"></span></div>
+          <div class="chips" id="missingChips"><span class="no-missing" style="background:#f1f5f9;color:#94a3b8;border-color:#d3dce9">暂无数据</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">📈 探测时间线 <span class="tag">圆点=成功（颜色分路） · 红菱=超时失败 · 琥珀虚线=迟到回包 · 红底带=圈定窗口</span></div>
+      <div class="card-b">
+        <div class="legend">
+          <span><i class="lg-dot" style="background:var(--old)"></i>旧路成功</span>
+          <span><i class="lg-dot" style="background:var(--new)"></i>新路成功</span>
+          <span><i class="lg-dia"></i>超时/失败</span>
+          <span><i class="lg-line"></i>回包迟到</span>
+          <span style="color:var(--warn)">▮ 切换时刻</span>
+        </div>
+        <div class="timeline-wrap" id="timelineWrap">
+          <div class="empty-hint">时间线将在演练开始后逐笔绘制</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">📊 各路统计</div>
+      <div class="card-b">
+        <div class="stats-grid" id="statsGrid">
+          <div class="stat"><div class="s-label">总发送</div><div class="s-value" id="stTotal">0</div><div class="s-sub">编号连续</div></div>
+          <div class="stat ok"><div class="s-label">时限内成功</div><div class="s-value" id="stOk">0</div><div class="s-sub" id="stOkSub">RTT —</div></div>
+          <div class="stat bad"><div class="s-label">未成功</div><div class="s-value" id="stFail">0</div><div class="s-sub">超时 / 取消</div></div>
+          <div class="stat"><div class="s-label">整体成功率</div><div class="s-value" id="stRate">—</div><div class="s-sub" id="stRateSub">—</div></div>
+        </div>
+        <div class="stats-grid" style="margin-top:10px">
+          <div class="stat old"><div class="s-label">旧路 发送/成功/失败</div><div class="s-value" id="stOld" style="font-size:16px">0 / 0 / 0</div><div class="s-sub" id="stOldRtt">RTT —</div></div>
+          <div class="stat new"><div class="s-label">新路 发送/成功/失败</div><div class="s-value" id="stNew" style="font-size:16px">0 / 0 / 0</div><div class="s-sub" id="stNewRtt">RTT —</div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">📋 探测明细 <span class="tag">按编号排列</span></div>
+      <div class="card-b" style="padding:0">
+        <div class="table-wrap">
+          <table class="probes">
+            <thead><tr>
+              <th>#</th><th>路径</th><th>发包时刻(相对)</th><th>发包墙钟</th><th>判定</th><th>RTT / 说明</th>
+            </tr></thead>
+            <tbody id="probeBody">
+              <tr><td colspan="6" class="empty-hint">暂无探测记录</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="card details log-card">
+      <div class="card-h" style="cursor:pointer" id="logToggle">📜 事件日志 <span class="tag" id="logCount"></span></div>
+      <div class="card-b" style="padding:0">
+        <ul class="event-log" id="eventLog"><li class="empty-hint" style="display:block">暂无事件</li></ul>
+      </div>
+    </div>
+  </section>
+</div>
+
+<footer class="foot">
+  部署：<code>docker compose up --build</code> 后访问 <code>http://主机:8000</code>；
+  服务拓扑 <code>web(FastAPI:8000) → fwd-old:9101 / fwd-new:9102 → echo:9000/UDP</code>。
+  演练数据仅保存在 Web 进程内存，重启即清空。
+</footer>
+
+<script>
+"use strict";
+/* ============================== 状态与工具 ============================== */
+const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+let DEFAULTS = null;
+let currentId = null;
+let pollTimer = null;
+let lastRun = null;
+let logPinned = true;
+
+function num(id, fallback) {
+  const v = parseFloat($(id).value);
+  return Number.isFinite(v) ? v : fallback;
+}
+function intNum(id, fallback) {
+  const v = parseInt($(id).value, 10);
+  return Number.isFinite(v) ? v : fallback;
+}
+function showError(msg) {
+  const box = $("formError");
+  if (!msg) { box.classList.remove("show"); box.textContent = ""; return; }
+  box.textContent = msg;
+  box.classList.add("show");
+}
+
+async function checkHealth() {
+  try {
+    const r = await fetch("/api/health", { cache: "no-store" });
+    if (r.ok) {
+      $("healthDot").className = "dot ok";
+      $("healthText").textContent = "Web 服务正常";
+      return true;
+    }
+    throw new Error("bad status");
+  } catch (e) {
+    $("healthDot").className = "dot bad";
+    $("healthText").textContent = "Web 服务不可达";
+    return false;
+  }
+}
+
+/* ============================== 表单与启动 ============================== */
+function applyScenario(sc) {
+  const p = sc.params;
+  $("inSwitch").value = p.switch_after_s;
+  $("inTotal").value = p.total_s;
+  $("inInterval").value = p.interval_ms;
+  $("inWait").value = p.wait_ms;
+  $("inOldCap").value = p.old_cap;
+  $("inNewCap").value = p.new_cap;
+  $("inOldSlow").checked = !!sc.old_slow.enabled;
+  $("inSlowDelay").value = sc.old_slow.slow_delay_ms;
+  $("inSlowTail").value = sc.old_slow.slow_tail_count;
+  $("inNewLoss").checked = !!sc.new_loss.enabled;
+  $("inLossBurst").value = sc.new_loss.loss_burst_count;
+}
+
+function collectPayload() {
+  return {
+    switch_after_s: num("inSwitch", 4),
+    total_s: num("inTotal", 12),
+    interval_ms: intNum("inInterval", 500),
+    wait_ms: intNum("inWait", 700),
+    old_cap: intNum("inOldCap", 12),
+    new_cap: intNum("inNewCap", 12),
+    old_slow: {
+      enabled: $("inOldSlow").checked,
+      slow_delay_ms: intNum("inSlowDelay", 950),
+      slow_tail_count: intNum("inSlowTail", 3),
+    },
+    new_loss: {
+      enabled: $("inNewLoss").checked,
+      loss_burst_count: intNum("inLossBurst", 3),
+    },
+  };
+}
+
+function setRunningUI(running) {
+  $("btnStart").disabled = running;
+  document.querySelectorAll(".scenario-row .btn").forEach(b => { b.disabled = running; });
+  $("btnCancel").style.display = running ? "inline-flex" : "none";
+}
+
+async function startRun(payload) {
+  showError("");
+  setRunningUI(true);
+  try {
+    const r = await fetch("/api/runs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const detail = typeof data.detail === "string" ? data.detail
+        : Array.isArray(data.detail) ? data.detail.map(d => `${(d.loc || []).slice(1).join(".")}: ${d.msg}`).join("\n")
+        : `启动失败（HTTP ${r.status}）`;
+      showError(detail);
+      setRunningUI(false);
+      return;
+    }
+    currentId = data.id;
+    startPolling();
+    await pollOnce();
+  } catch (e) {
+    showError(`无法连接后端：${e.message}`);
+    setRunningUI(false);
+  }
+}
+
+$("btnStart").addEventListener("click", () => startRun(collectPayload()));
+document.querySelectorAll(".scenario-row .btn").forEach(btn => {
+  btn.addEventListener("click", async () => {
+    const key = btn.dataset.sc;
+    if (!DEFAULTS) {
+      try { DEFAULTS = await (await fetch("/api/defaults")).json(); } catch (e) { showError("无法加载场景参数"); return; }
+    }
+    const sc = DEFAULTS.scenarios[key];
+    if (!sc) return;
+    applyScenario(sc);
+    if (key === "baseline") return; // 仅填表，不自动开跑
+    await startRun({
+      switch_after_s: sc.params.switch_after_s,
+      total_s: sc.params.total_s,
+      interval_ms: sc.params.interval_ms,
+      wait_ms: sc.params.wait_ms,
+      old_cap: sc.params.old_cap,
+      new_cap: sc.params.new_cap,
+      old_slow: sc.old_slow,
+      new_loss: sc.new_loss,
+    });
+  });
+});
+$("btnCancel").addEventListener("click", async () => {
+  if (!currentId) return;
+  await fetch(`/api/runs/${currentId}/cancel`, { method: "POST" });
+  await pollOnce();
+});
+$("eventLog").addEventListener("scroll", (e) => {
+  const el = e.target;
+  logPinned = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+});
+
+/* ============================== 轮询渲染 ============================== */
+function startPolling() {
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(pollOnce, 250);
+}
+
+async function pollOnce() {
+  if (!currentId) return;
+  try {
+    const r = await fetch(`/api/runs/${currentId}`, { cache: "no-store" });
+    if (!r.ok) return;
+    const run = await r.json();
+    lastRun = run;
+    render(run);
+    if (["done", "canceled", "error"].includes(run.state)) {
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = null;
+      setRunningUI(false);
+    }
+  } catch (e) { /* 下一轮重试 */ }
+}
+
+function fmtSec(ms) { return (ms / 1000).toFixed(2) + "s"; }
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+
+const STATE_TEXT = { created: "已创建", running: "演练进行中", done: "已完成", canceled: "已取消", error: "异常" };
+
+function render(run) {
+  // 状态条
+  const pill = $("statePill");
+  pill.className = `pill ${run.state}`;
+  pill.innerHTML = (run.state === "running" ? '<span class="spin"></span>' : '<span class="dot" style="background:currentColor"></span>') + STATE_TEXT[run.state] || run.state;
+  $("runId").textContent = run.id;
+  $("runElapsed").textContent = fmtSec(run.elapsed_ms);
+  $("runT0").textContent = run.t0_wall || "—";
+  $("runHint").textContent = run.state === "running"
+    ? `距总时限还有 ${Math.max(0, run.params.total_s * 1000 - run.elapsed_ms) / 1000 | 0}s`
+    : (run.state === "done" ? "结论已定格" : "");
+
+  renderVerdict(run);
+  renderMarkers(run.analysis);
+  renderMissing(run.analysis);
+  renderTimeline(run);
+  renderStats(run);
+  renderTable(run);
+  renderEvents(run);
+}
+
+function renderVerdict(run) {
+  const box = $("verdictBox");
+  const a = run.analysis || {};
+  if (run.state === "error") {
+    box.className = "verdict error";
+    box.innerHTML = `<h3>⚠️ 演练异常</h3><p>${esc(run.error || "未知错误")}</p>`;
+    return;
+  }
+  if (run.state === "canceled") {
+    box.className = "verdict canceled";
+    box.innerHTML = `<h3>■ 演练已取消</h3><p>已发出的探测按当时状态定格；可调整参数后重新开始。</p>`;
+    return;
+  }
+  if (run.state !== "done") {
+    if (a.verdict === "pending" && (a.old_last_ok || a.new_first_ok)) {
+      box.className = "verdict pending";
+      box.innerHTML = `<h3>⏳ 演练进行中 · 初步证据不足</h3><p>最终结论将在观察时长结束后给出。</p>`;
+    } else {
+      box.className = "verdict running";
+      box.innerHTML = `<h3>⏳ 演练进行中…</h3><p>探测包正在经两路转发器发往回声端，回包按编号与时限实时判定。</p>`;
+    }
+    return;
+  }
+  if (a.verdict === "confirmed") {
+    box.className = "verdict confirmed";
+    box.innerHTML = `<h3>✅ 已圈定割接断流窗口：两侧成功证据齐全</h3>
+      <p>旧路最后成功 #${a.old_last_ok.seq}（t=${fmtSec(a.old_last_ok.send_rel_ms)}）→
+      新路第一成功 #${a.new_first_ok.seq}（t=${fmtSec(a.new_first_ok.send_rel_ms)}），
+      候选窗口 <b>${a.gap_ms} ms</b>，其间 ${a.between.length} 笔探测未成功。</p>`;
+  } else {
+    box.className = "verdict pending";
+    box.innerHTML = `<h3>🟡 待确认：缺任一侧的成功证据</h3>
+      <p>按规程不能据此圈定断流时段，请检查对应转发器/回声链路或调整故障与时限参数后重跑。</p>
+      <ul class="reasons">${(a.pending_reasons || []).map(r => `<li>${esc(r)}</li>`).join("")}</ul>`;
+  }
+}
+
+function markerCard(prefix, m, emptyText) {
+  if (!m) { $(prefix + "Seq").textContent = "—"; $(prefix + "Sub").textContent = emptyText; return; }
+  $(prefix + "Seq").textContent = "#" + m.seq;
+  $(prefix + "Sub").innerHTML =
+    `发包 t=${fmtSec(m.send_rel_ms)} · ${esc(m.send_wall)}<br>回包 RTT=${m.rtt_ms ?? "—"}ms`;
+}
+function renderMarkers(a) {
+  markerCard("mOld", a.old_last_ok, "旧路暂无时限内成功");
+  markerCard("mNew", a.new_first_ok, "新路暂无时限内成功");
+  if (a.gap_ms != null) {
+    $("mGap").textContent = a.gap_ms >= 1000 ? (a.gap_ms / 1000).toFixed(2) + " s" : a.gap_ms + " ms";
+    $("mGapSub").textContent = `#${a.old_last_ok.seq} → #${a.new_first_ok.seq} 发包时刻差`;
+  } else {
+    $("mGap").textContent = "—";
+    $("mGapSub").textContent = "等待两侧成功证据";
+  }
+}
+
+function reasonText(r) {
+  if (r.status === "pending_send") return "未发送";
+  if (r.fail_reason === "total") return "超总时限";
+  if (r.fail_reason === "run_canceled") return "已取消";
+  if (r.late_rtt_ms != null) return `迟到 ${r.late_rtt_ms}ms`;
+  return "等待超时";
+}
+function renderMissing(a) {
+  const wrap = $("missingChips");
+  $("missingCount").textContent = a.between && a.between.length ? `（${a.between.length} 笔）` : "";
+  if (!a || !a.old_last_ok || !a.new_first_ok) {
+    wrap.innerHTML = `<span class="no-missing" style="background:#fdf3e3;color:var(--warn);border-color:#f0d3a3">
+      ${a && a.pending_reasons ? "两侧证据不全，区间暂不成立 → 待确认" : "等待两侧成功标记"}</span>`;
+    return;
+  }
+  if (!a.between.length) {
+    wrap.innerHTML = `<span class="no-missing">两个标记编号相邻，其间没有未成功探测号（割接瞬间即恢复）</span>`;
+    return;
+  }
+  wrap.innerHTML = a.between.map(r => {
+    const cls = r.status === "pending_send" ? "pending-send" : (r.late_rtt_ms != null ? "late" : "fail");
+    const pathTxt = r.path === "old" ? "旧" : r.path === "new" ? "新" : "?";
+    return `<span class="chip ${cls}" title="编号 #${r.seq}（${pathTxt}路）">
+      #${r.seq}<span class="why">${pathTxt}路 · ${esc(reasonText(r))}</span></span>`;
+  }).join("");
+}
+
+/* ============================== 时间线 SVG ============================== */
+function renderTimeline(run) {
+  const wrap = $("timelineWrap");
+  const recs = run.records || [];
+  if (!recs.length) { wrap.innerHTML = '<div class="empty-hint">时间线将在演练开始后逐笔绘制</div>'; return; }
+
+  const totalS = run.params.total_s;
+  const W = 960, H = 300, ML = 58, MR = 26, MT = 64, MB = 52;
+  const PW = W - ML - MR;
+  const axisY = H - MB;
+  const oldY = 128, newY = 202;
+  const x = (ms) => ML + Math.max(0, Math.min(1, ms / (totalS * 1000))) * PW;
+  const pathColor = (p) => p === "old" ? "#2563eb" : "#059669";
+  const laneY = (p) => p === "old" ? oldY : newY;
+
+  let svg = `<svg class="timeline" viewBox="0 0 ${W} ${H}" role="img" aria-label="探测时间线">`;
+  // 背景车道
+  svg += `<rect x="${ML}" y="${oldY - 26}" width="${PW}" height="52" rx="8" fill="#f5f8ff"/>`;
+  svg += `<rect x="${ML}" y="${newY - 26}" width="${PW}" height="52" rx="8" fill="#f2faf6"/>`;
+  svg += `<text x="${ML - 10}" y="${oldY + 4}" text-anchor="end" font-size="13" font-weight="700" fill="#2563eb">旧路</text>`;
+  svg += `<text x="${ML - 10}" y="${newY + 4}" text-anchor="end" font-size="13" font-weight="700" fill="#059669">新路</text>`;
+
+  // 刻度
+  const step = totalS <= 15 ? 1 : totalS <= 30 ? 2 : 5;
+  svg += `<line x1="${ML}" y1="${axisY}" x2="${W - MR}" y2="${axisY}" stroke="#94a3b8" stroke-width="1.5"/>`;
+  for (let t = 0; t <= totalS + 1e-6; t += step) {
+    const xx = x(t * 1000);
+    svg += `<line x1="${xx}" y1="${axisY}" x2="${xx}" y2="${axisY + 6}" stroke="#94a3b8"/>`;
+    svg += `<text x="${xx}" y="${axisY + 22}" text-anchor="middle" font-size="11.5" fill="#64748b">${t}s</text>`;
+  }
+
+  // 切换线
+  const swX = x(run.params.switch_after_s * 1000);
+  svg += `<line x1="${swX}" y1="${MT - 22}" x2="${swX}" y2="${axisY}" stroke="#d97706" stroke-width="2" stroke-dasharray="7 5"/>`;
+  svg += `<text x="${swX}" y="${MT - 28}" text-anchor="middle" font-size="12.5" font-weight="700" fill="#b45309"
+    stroke="#fff" stroke-width="3.5" paint-order="stroke">切换 ${run.params.switch_after_s}s</text>`;
+
+  const a = run.analysis || {};
+  // 圈定窗口底带
+  if (a.old_last_ok && a.new_first_ok) {
+    const x1 = x(a.old_last_ok.send_rel_ms), x2 = x(a.new_first_ok.send_rel_ms);
+    svg += `<rect x="${x1}" y="${MT - 14}" width="${Math.max(2, x2 - x1)}" height="${axisY - MT + 14}"
+      fill="rgba(220,38,38,0.07)" stroke="rgba(220,38,38,0.35)" stroke-dasharray="4 4" rx="4"/>`;
+    svg += `<text x="${(x1 + x2) / 2}" y="${MT + 2}" text-anchor="middle" font-size="12" font-weight="800" fill="#b91c1c"
+      stroke="#fff" stroke-width="3" paint-order="stroke">断流候选窗口 ${a.gap_ms}ms</text>`;
+  }
+
+  // 记录：迟到连线 + 回包点 + 发包标记
+  for (const r of recs) {
+    const sx = x(r.send_rel_ms), y = laneY(r.path), c = pathColor(r.path);
+    const tip = `#${r.seq} ${r.path === "old" ? "旧路" : "新路"} 发包 t=${r.send_rel_ms}ms @${r.send_wall}｜判定:${r.status}${r.rtt_ms != null ? " RTT=" + r.rtt_ms + "ms" : ""}${r.late_rtt_ms != null ? " 迟到RTT=" + r.late_rtt_ms + "ms" : ""}`;
+    if (r.reply_rel_ms != null && r.late_rtt_ms != null) {
+      const rx = x(r.reply_rel_ms);
+      svg += `<line x1="${sx}" y1="${y}" x2="${rx}" y2="${y}" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="4 3"/>`;
+      svg += `<circle cx="${rx}" cy="${y}" r="3.6" fill="#fff" stroke="#d97706" stroke-width="1.8"><title>${esc(tip)}</title></circle>`;
+    } else if (r.reply_rel_ms != null && r.status === "ok") {
+      const rx = x(r.reply_rel_ms);
+      svg += `<circle cx="${rx}" cy="${y}" r="3.2" fill="${c}" opacity="0.55"><title>${esc(tip)}</title></circle>`;
+    }
+    if (r.status === "ok") {
+      svg += `<circle cx="${sx}" cy="${y}" r="6.2" fill="${c}" stroke="#fff" stroke-width="2"><title>${esc(tip)}</title></circle>`;
+    } else if (r.status === "timeout") {
+      const d = 7.5;
+      svg += `<polygon points="${sx},${y - d} ${sx + d},${y} ${sx},${y + d} ${sx - d},${y}"
+        fill="#dc2626" stroke="#fff" stroke-width="1.6"><title>${esc(tip)}</title></polygon>`;
+      svg += `<line x1="${sx - 3.4}" y1="${y - 3.4}" x2="${sx + 3.4}" y2="${y + 3.4}" stroke="#fff" stroke-width="1.6"/>`;
+      svg += `<line x1="${sx + 3.4}" y1="${y - 3.4}" x2="${sx - 3.4}" y2="${y + 3.4}" stroke="#fff" stroke-width="1.6"/>`;
+    } else {
+      svg += `<circle cx="${sx}" cy="${y}" r="5.5" fill="#94a3b8" stroke="#fff" stroke-width="2"><title>${esc(tip)}</title></circle>`;
+    }
+  }
+
+  // 边界标记竖线 + 标签
+  if (a.old_last_ok) {
+    const mx = x(a.old_last_ok.send_rel_ms);
+    svg += `<line x1="${mx}" y1="${MT + 10}" x2="${mx}" y2="${axisY}" stroke="#1d4ed8" stroke-width="2.2"/>`;
+    svg += `<rect x="${mx - 52}" y="10" width="104" height="22" rx="6" fill="#1d4ed8"/>`;
+    svg += `<text x="${mx}" y="25.5" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">旧末 #${a.old_last_ok.seq}</text>`;
+  }
+  if (a.new_first_ok) {
+    const mx = x(a.new_first_ok.send_rel_ms);
+    svg += `<line x1="${mx}" y1="${MT + 10}" x2="${mx}" y2="${axisY}" stroke="#047857" stroke-width="2.2"/>`;
+    svg += `<rect x="${mx - 52}" y="10" width="104" height="22" rx="6" fill="#047857"/>`;
+    svg += `<text x="${mx}" y="25.5" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">新首 #${a.new_first_ok.seq}</text>`;
+  }
+
+  // 进行中的当前时刻线
+  if (run.state === "running") {
+    const nx = x(run.elapsed_ms);
+    svg += `<line x1="${nx}" y1="${MT - 18}" x2="${nx}" y2="${axisY}" stroke="#64748b" stroke-width="1.2" stroke-dasharray="2 4" opacity="0.8"/>`;
+  }
+  svg += `</svg>`;
+  wrap.innerHTML = svg;
+}
+
+/* ============================== 统计 / 表格 / 日志 ============================== */
+function renderStats(run) {
+  const s = run.analysis?.stats || { total_sent: run.records.length, old: {sent:0,ok:0,failed:0,rtt_min_ms:null,rtt_avg_ms:null,rtt_max_ms:null}, new: {sent:0,ok:0,failed:0} };
+  const okTotal = s.old.ok + s.new.ok;
+  const failTotal = s.old.failed + s.new.failed;
+  $("stTotal").textContent = s.total_sent;
+  $("stOk").textContent = okTotal;
+  $("stFail").textContent = failTotal;
+  const allRtt = [...(run.records || [])].filter(r => r.status === "ok" && r.rtt_ms != null).map(r => r.rtt_ms);
+  if (allRtt.length) {
+    const avg = (allRtt.reduce((a, b) => a + b, 0) / allRtt.length).toFixed(1);
+    $("stOkSub").textContent = `RTT ${Math.min(...allRtt).toFixed(1)} ~ ${Math.max(...allRtt).toFixed(1)}ms，均 ${avg}`;
+  } else $("stOkSub").textContent = "暂无成功回包";
+  const rate = s.total_sent ? Math.round(okTotal * 100 / s.total_sent) : null;
+  $("stRate").textContent = rate == null ? "—" : rate + "%";
+  $("stRateSub").textContent = `${okTotal}/${s.total_sent} 笔成功`;
+  $("stOld").textContent = `${s.old.sent} / ${s.old.ok} / ${s.old.failed}`;
+  $("stNew").textContent = `${s.new.sent} / ${s.new.ok} / ${s.new.failed}`;
+  $("stOldRtt").textContent = s.old.rtt_avg_ms != null ? `RTT 均 ${s.old.rtt_avg_ms}ms（${s.old.rtt_min_ms}~${s.old.rtt_max_ms}）` : "RTT —";
+  $("stNewRtt").textContent = s.new.rtt_avg_ms != null ? `RTT 均 ${s.new.rtt_avg_ms}ms（${s.new.rtt_min_ms}~${s.new.rtt_max_ms}）` : "RTT —";
+}
+
+const STATUS_LABEL = { ok: "成功", timeout: "未成功", sent: "等待回包", canceled: "已取消" };
+function renderTable(run) {
+  const body = $("probeBody");
+  const recs = run.records || [];
+  if (!recs.length) { body.innerHTML = '<tr><td colspan="6" class="empty-hint">暂无探测记录</td></tr>'; return; }
+  body.innerHTML = recs.map(r => {
+    const rowCls = r.status === "timeout" ? (r.late_rtt_ms != null ? "row-late" : "row-fail") : "";
+    let detail = "—";
+    if (r.status === "ok") detail = `RTT <b>${r.rtt_ms}</b> ms`;
+    else if (r.status === "timeout") {
+      const why = r.fail_reason === "total" ? "超过总观察时限" : `超过单包等待 ${r.wait_ms}ms`;
+      detail = esc(why) + (r.late_rtt_ms != null ? `；回包迟到 ${r.late_rtt_ms}ms` : "");
+    } else if (r.status === "canceled") detail = "演练取消";
+    else detail = "已发出，等待中…";
+    return `<tr class="${rowCls}">
+      <td><b>#${r.seq}</b></td>
+      <td><span class="path-tag ${r.path}">${r.path === "old" ? "旧路" : "新路"}</span></td>
+      <td>${r.send_rel_ms} ms</td>
+      <td class="muted-cell">${esc(r.send_wall)}</td>
+      <td><span class="status-tag ${r.status}">${STATUS_LABEL[r.status] || r.status}</span></td>
+      <td>${detail}</td>
+    </tr>`;
+  }).join("");
+}
+
+function renderEvents(run) {
+  const ul = $("eventLog");
+  const evs = run.events || [];
+  $("logCount").textContent = evs.length ? `（${evs.length} 条）` : "";
+  if (!evs.length) { ul.innerHTML = '<li class="empty-hint" style="display:block">暂无事件</li>'; return; }
+  const atBottom = logPinned;
+  ul.innerHTML = evs.map(e => `<li class="k-${e.kind}">
+      <span class="t">+${(e.t_ms / 1000).toFixed(2)}s</span>
+      <span class="k">${esc(e.kind)}</span>
+      <span>${esc(e.message || "")}</span>
+    </li>`).join("");
+  if (atBottom) ul.scrollTop = ul.scrollHeight;
+}
+
+/* ============================== 启动恢复 ============================== */
+$("logToggle").addEventListener("click", () => {
+  const card = document.querySelector(".details.log-card");
+  const body = card.querySelector(".card-b");
+  const open = body.style.display !== "none";
+  body.style.display = open ? "none" : "block";
+});
+
+(async function init() {
+  await checkHealth();
+  try {
+    DEFAULTS = await (await fetch("/api/defaults")).json();
+  } catch (e) { /* 场景按钮稍后再试 */ }
+  // 页面刷新后若已有活跃演练，自动接上轮询。
+  try {
+    const list = await (await fetch("/api/runs")).json();
+    if (list.active_id) {
+      const r = await fetch(`/api/runs/${list.active_id}`);
+      if (r.ok) {
+        const run = await r.json();
+        if (run.state === "running") {
+          currentId = run.id;
+          setRunningUI(true);
+          startPolling();
+        }
+      }
+    }
+  } catch (e) {}
+})();
+</script>
+</body>
+</html>

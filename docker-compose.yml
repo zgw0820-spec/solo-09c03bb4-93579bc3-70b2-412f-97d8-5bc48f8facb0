@@ -1,0 +1,115 @@
+# 仓库扫码终端 UDP 上联割接探测演练台
+# 拓扑：
+#   web (FastAPI + 单页)  --UDP 探测-->  fwd-old:9101 / fwd-new:9102
+#   fwd-old / fwd-new     --UDP 转发-->  echo:9000（同一回声端，原样回显）
+#   回包沿原路返回 web，由引擎按编号与时限判定。
+#
+# 启动：docker compose up --build
+# 访问：http://localhost:8000
+name: udp-cutover-drill
+
+services:
+  echo:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: udp-cutover-drill:latest
+    command: ["python", "-m", "app.echo_server"]
+    environment:
+      ECHO_HOST: "0.0.0.0"
+      ECHO_PORT: "9000"
+      HEALTH_PORT: "8090"
+    expose:
+      - "9000/udp"
+      - "8090/tcp"
+    # 健康端口仅发布到宿主机回环，便于本机验收脚本/排障；UDP 9000 不发布。
+    ports:
+      - "127.0.0.1:8090:8090"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=3).status==200 else 1)"]
+      interval: 2s
+      timeout: 4s
+      retries: 15
+      start_period: 3s
+    restart: unless-stopped
+
+  fwd-old:
+    image: udp-cutover-drill:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command:
+      ["python", "-m", "app.forwarder", "--name", "old",
+       "--listen-port", "9101", "--echo-host", "echo", "--echo-port", "9000",
+       "--control-port", "8081"]
+    expose:
+      - "9101/udp"
+      - "8081/tcp"
+    # 控制端口仅发布到宿主机回环，便于验收脚本直连健康检查与查看计数。
+    ports:
+      - "127.0.0.1:8081:8081"
+    depends_on:
+      echo:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8081/health', timeout=3).status==200 else 1)"]
+      interval: 2s
+      timeout: 4s
+      retries: 15
+      start_period: 3s
+    restart: unless-stopped
+
+  fwd-new:
+    image: udp-cutover-drill:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command:
+      ["python", "-m", "app.forwarder", "--name", "new",
+       "--listen-port", "9102", "--echo-host", "echo", "--echo-port", "9000",
+       "--control-port", "8082"]
+    expose:
+      - "9102/udp"
+      - "8082/tcp"
+    ports:
+      - "127.0.0.1:8082:8082"
+    depends_on:
+      echo:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8082/health', timeout=3).status==200 else 1)"]
+      interval: 2s
+      timeout: 4s
+      retries: 15
+      start_period: 3s
+    restart: unless-stopped
+
+  web:
+    image: udp-cutover-drill:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "8000:8000"
+    environment:
+      FWD_OLD_HOST: "fwd-old"
+      FWD_OLD_PORT: "9101"
+      FWD_OLD_CTRL: "http://fwd-old:8081"
+      FWD_NEW_HOST: "fwd-new"
+      FWD_NEW_PORT: "9102"
+      FWD_NEW_CTRL: "http://fwd-new:8082"
+    depends_on:
+      echo:
+        condition: service_healthy
+      fwd-old:
+        condition: service_healthy
+      fwd-new:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3).status==200 else 1)"]
+      interval: 2s
+      timeout: 4s
+      retries: 15
+      start_period: 5s
+    restart: unless-stopped

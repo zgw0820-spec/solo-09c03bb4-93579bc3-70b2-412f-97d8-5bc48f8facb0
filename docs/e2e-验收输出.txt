@@ -1,0 +1,133 @@
+[runner] 启动 echo UDP:9000 + health:8090
+[runner] started echo pid=641 log=/tmp/drill-logs/echo.log
+[runner] 启动 fwd-old UDP:9101 ctrl:8081
+[runner] started fwd-old pid=642 log=/tmp/drill-logs/fwd-old.log
+[runner] 启动 fwd-new UDP:9102 ctrl:8082
+[runner] started fwd-new pid=643 log=/tmp/drill-logs/fwd-new.log
+[runner] 启动 web FastAPI :8000
+[runner] started web pid=644 log=/tmp/drill-logs/web.log
+[runner] 等待各服务健康…
+[runner] 全部服务就绪，开始端到端验收
+== 端到端验收目标: http://127.0.0.1:8000 ==
+
+[1] 服务健康与页面
+  [PASS] web /api/health
+  [PASS] echo-health 可达
+  [PASS] fwd-old-health 可达
+  [PASS] fwd-new-health 可达
+  [PASS] 首页 HTTP 200
+  [PASS] 首页含标题
+  [PASS] 首页含两个试跑按钮
+  [PASS] 首页无外部 CDN 依赖
+  [PASS] /api/defaults 200 且含四场景
+
+[2] 基线对照（无故障，20 笔全部成功）
+  [PASS] state=done
+  [PASS] 结论 confirmed
+  [PASS] 旧路最后成功=#8 @3500ms — {'seq': 8, 'path': 'old', 'send_rel_ms': 3500, 'send_wall': '09:45:35.832', 'rtt_ms': 0.0}
+  [PASS] 新路第一成功=#9 @4000ms — {'seq': 9, 'path': 'new', 'send_rel_ms': 4000, 'send_wall': '09:45:36.333', 'rtt_ms': 1.0}
+  [PASS] 窗口 gap≈500ms — 500
+  [PASS] 区间无未成功编号 — []
+  [PASS] 统计 旧8/8/0 新12/12/0 — {'sent': 8, 'ok': 8, 'failed': 0, 'timeout': 0, 'rtt_min_ms': 0.0, 'rtt_avg_ms': 0.5, 'rtt_max_ms': 1.0}
+  [PASS] 总记录 20 且全 ok
+  [PASS] 存在 switch 事件
+
+[3] 试跑：旧路慢回（#6-#8 尾部延迟 950ms > 等待 700ms）
+  [PASS] 结论 confirmed — []
+  [PASS] 旧路最后成功=#5 @2000ms — {'seq': 5, 'path': 'old', 'send_rel_ms': 2000, 'send_wall': '09:45:43.911', 'rtt_ms': 1.0}
+  [PASS] 新路第一成功=#9 @4000ms
+  [PASS] gap≈2000ms — 2000
+  [PASS] 区间未成功编号=[6,7,8] — [6, 7, 8]
+  [PASS] #6 判超时且回包迟到(~950ms) — status=timeout late=952.0
+  [PASS] #7 判超时且回包迟到(~950ms) — status=timeout late=951.0
+  [PASS] #8 判超时且回包迟到(~950ms) — status=timeout late=951.0
+  [PASS] #1 早期旧路正常成功 — rtt=1.0
+  [PASS] #2 早期旧路正常成功 — rtt=0.0
+  [PASS] #3 早期旧路正常成功 — rtt=0.0
+  [PASS] #4 早期旧路正常成功 — rtt=0.0
+  [PASS] #5 早期旧路正常成功 — rtt=1.0
+  [PASS] 旧路统计 5 成功 3 失败 — {'sent': 8, 'ok': 5, 'failed': 3, 'timeout': 3, 'rtt_min_ms': 0.0, 'rtt_avg_ms': 0.4, 'rtt_max_ms': 1.0}
+  [PASS] 事件含 reply_late
+
+[4] 试跑：新路短时丢包（#9-#11 开头被丢）
+  [PASS] 结论 confirmed — []
+  [PASS] 旧路最后成功=#8 @3500ms
+  [PASS] 新路第一成功=#12 @5500ms — {'seq': 12, 'path': 'new', 'send_rel_ms': 5500, 'send_wall': '09:45:56.984', 'rtt_ms': 1.0}
+  [PASS] gap≈2000ms — 1999
+  [PASS] 区间未成功编号=[9,10,11] — [9, 10, 11]
+  [PASS] #9 超时且无迟到回包 — status=timeout late=None
+  [PASS] #10 超时且无迟到回包 — status=timeout late=None
+  [PASS] #11 超时且无迟到回包 — status=timeout late=None
+  [PASS] #12 恢复后成功 — rtt=1.0
+  [PASS] 新路统计 9 成功 3 失败 — {'sent': 12, 'ok': 9, 'failed': 3, 'timeout': 3, 'rtt_min_ms': 0.0, 'rtt_avg_ms': 0.8, 'rtt_max_ms': 1.0}
+
+[5] 组合：旧路慢回 + 新路丢包（完整断流带）
+  [PASS] 结论 confirmed
+  [PASS] 边界 #5 -> #12，gap≈3500ms — {'seq': 5, 'path': 'old', 'send_rel_ms': 2000, 'send_wall': '09:46:03.047', 'rtt_ms': 1.0} -> {'seq': 12, 'path': 'new', 'send_rel_ms': 5500, 'send_wall': '09:46:06.548', 'rtt_ms': 1.0} gap=3500
+  [PASS] 区间编号=[6..11] — [6, 7, 8, 9, 10, 11]
+  [PASS] 6-8 为迟到型失败
+  [PASS] 9-11 为丢包型超时
+
+[6] 旧路全部慢回超时 → 必须标「待确认」
+  [PASS] verdict=pending — ['旧路缺少成功证据（已发 8 笔，无一笔在时限内收到回包）']
+  [PASS] pending_reasons 点明旧路缺证据 — ['旧路缺少成功证据（已发 8 笔，无一笔在时限内收到回包）']
+  [PASS] 旧路标记为空
+  [PASS] 新路第一成功仍为 #9
+  [PASS] 旧路 8 笔全部失败 — {'sent': 8, 'ok': 0, 'failed': 8, 'timeout': 8, 'rtt_min_ms': None, 'rtt_avg_ms': None, 'rtt_max_ms': None}
+
+[7] 并发提交 409 与取消流程
+  [PASS] 长演练已创建 201 — {'id': 'run-1207-094620-82fd94'}
+  [PASS] 长演练进入 running 且有发包
+  [PASS] 活跃时重复提交返回 409 — status=409
+  [PASS] 取消请求 200
+  [PASS] 取消后 state=canceled — canceled
+  [PASS] 取消事件已记录
+
+================================================================
+验收结果：59 通过 / 0 失败，共 59 项
+🎉 全部关键断言通过
+
+[runner] ===== 转发器/回声关键日志（末尾） =====
+----- echo.log -----
+[echo] UDP echo listening on 0.0.0.0:9000
+[echo] health HTTP on 0.0.0.0:8090/health
+----- fwd-old.log -----
+[fwd-old] relay reply seq=3 delayed -> ('127.0.0.1', 40385)
+[fwd-old] forward seq=8 -> echo (reply delay 2000ms)
+[fwd-old] relay reply seq=4 delayed -> ('127.0.0.1', 40385)
+[fwd-old] relay reply seq=5 delayed -> ('127.0.0.1', 40385)
+[fwd-old] relay reply seq=6 delayed -> ('127.0.0.1', 40385)
+[fwd-old] relay reply seq=7 delayed -> ('127.0.0.1', 40385)
+[fwd-old] relay reply seq=8 delayed -> ('127.0.0.1', 40385)
+[fwd-old] fault reset
+[fwd-old] fault config -> {'latency_ms': 0, 'latency_seqs': None, 'drop_seqs': None, 'drop_first_n': 0}
+[fwd-old] forward seq=1 -> echo
+[fwd-old] relay reply seq=1 -> ('127.0.0.1', 52032)
+[fwd-old] fault reset
+----- fwd-new.log -----
+[fwd-new] relay reply seq=16 -> ('127.0.0.1', 40385)
+[fwd-new] forward seq=17 -> echo
+[fwd-new] relay reply seq=17 -> ('127.0.0.1', 40385)
+[fwd-new] forward seq=18 -> echo
+[fwd-new] relay reply seq=18 -> ('127.0.0.1', 40385)
+[fwd-new] forward seq=19 -> echo
+[fwd-new] relay reply seq=19 -> ('127.0.0.1', 40385)
+[fwd-new] forward seq=20 -> echo
+[fwd-new] relay reply seq=20 -> ('127.0.0.1', 40385)
+[fwd-new] fault reset
+[fwd-new] fault config -> {'latency_ms': 0, 'latency_seqs': None, 'drop_seqs': None, 'drop_first_n': 0}
+[fwd-new] fault reset
+----- web.log -----
+INFO:     127.0.0.1:52956 - "GET /api/runs/run-1207-094610-019eae HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38898 - "GET /api/runs/run-1207-094610-019eae HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38912 - "GET /api/runs/run-1207-094610-019eae HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38922 - "GET /api/runs/run-1207-094610-019eae HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38938 - "GET /api/runs/run-1207-094610-019eae HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38952 - "GET /api/runs/run-1207-094610-019eae HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38964 - "GET /api/runs/run-1207-094610-019eae HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38978 - "POST /api/runs HTTP/1.1" 201 Created
+INFO:     127.0.0.1:38992 - "GET /api/runs/run-1207-094620-82fd94 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:39000 - "POST /api/runs HTTP/1.1" 409 Conflict
+INFO:     127.0.0.1:39006 - "POST /api/runs/run-1207-094620-82fd94/cancel HTTP/1.1" 200 OK
+INFO:     127.0.0.1:39008 - "GET /api/runs/run-1207-094620-82fd94 HTTP/1.1" 200 OK
+[runner] 清理进程: 641 642 643 644

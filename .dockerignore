@@ -1,0 +1,11 @@
+.git/
+.gitignore
+__pycache__/
+*.pyc
+.venv/
+venv/
+/tmp/
+scripts/
+docs/
+*.md
+.DS_Store
